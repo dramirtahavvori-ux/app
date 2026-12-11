@@ -1073,7 +1073,7 @@ function renderMeeting() {
   els.reportHeading.textContent = meeting.reportHeading || t("Morning Report");
   els.reportSubheading.textContent = meeting.reportSubheading || "";
   els.meetingTitle.textContent = meeting.title || t("Meeting details");
-  els.meetingMeta.textContent = meeting.time || "";
+  els.meetingMeta.textContent = formatMeetingTime(meeting.time);
   els.meetingNotes.textContent = meeting.notes || "";
   els.meetingLink.href = meeting.url || "#";
   els.meetingCard.classList.toggle("hidden", meeting.enabled === false);
@@ -2082,6 +2082,17 @@ function getMediaControl(userId) {
 function hasSubmitted() {
   const activeIds = new Set(state.questions.map(question => question.id));
   return state.answers.some(answer => answer.user_id === currentUser?.id && activeIds.has(answer.question_id));
+}
+
+// The meeting card's time is free text such as "08:30 - 09:30". When it looks
+// like a time range, show it in every US time zone like the schedule does.
+function formatMeetingTime(text) {
+  const value = String(text || "");
+  const match = value.match(/^\s*(\d{1,2}:\d{2})\s*(?:-|–|to)?\s*(\d{1,2}:\d{2})?\s*$/);
+  if (!match) return value;
+  const next = getNextSession();
+  const date = next?.date || new Intl.DateTimeFormat("en-CA", { timeZone: sessionTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return formatTimeRange({ date, time: match[1].padStart(5, "0"), endTime: match[2] ? match[2].padStart(5, "0") : "" });
 }
 
 function getMeetingStartDate() {
