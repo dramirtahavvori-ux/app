@@ -10,8 +10,8 @@
     "check": "node scripts/check-no-localstorage.mjs && vite build"
   },
   "dependencies": {
+    "@daily-co/daily-js": "^0.95.0",
     "@supabase/supabase-js": "^2.45.0",
     "vite": "^8.4.2"
-  },
-  "devDependencies": {}
+  }
 }
