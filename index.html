@@ -7,6 +7,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NephroRounds Studio</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#0f766e">
+  <link rel="icon" type="image/png" href="/icons/favicon-64.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="NephroRounds">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <style>
     :root {
       color-scheme: light;
@@ -152,6 +160,26 @@
       justify-content: var(--brand-justify);
       gap: 12px;
     }
+
+    .install-help {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: grid;
+      place-items: center;
+      background: rgba(20, 33, 31, .45);
+      padding: 16px;
+    }
+    .install-help.hidden { display: none; }
+    .install-help-card {
+      max-width: 380px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: var(--shadow);
+    }
+    .install-help-card h3 { margin-top: 0; }
+    .install-help-card p { line-height: 1.6; }
 
     .brand-mark {
       width: 50px;
@@ -2404,6 +2432,20 @@
         padding: 24px 12px 12px;
       }
 
+      .install-label {
+        display: none;
+      }
+
+      .profile-strip {
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        row-gap: 6px;
+      }
+
+      .profile-strip #installAppBtn {
+        padding: 6px 9px;
+      }
+
       .profile-strip .btn {
         min-height: 34px;
         padding: 6px 12px;
@@ -2687,6 +2729,7 @@
 <small id="profileRole"></small>
 </div>
 <select aria-label="Language" class="lang-select app" id="langSelectApp"></select>
+<button class="btn secondary hidden" id="installAppBtn" type="button">📲 <span class="install-label" data-i18n="Install app">Install app</span></button>
 <button class="btn secondary" data-i18n="Sign out" id="logoutBtn" type="button">Sign out</button>
 <small class="app-copyright" dir="auto" id="appCopyright"></small>
 </div>
@@ -3654,6 +3697,13 @@
 </div>
 </section>
 <small class="app-copyright mobile-copyright" dir="auto" id="appCopyrightMobile"></small>
+<div class="install-help hidden" id="installHelp" role="dialog" aria-modal="true">
+<div class="install-help-card">
+<h3 data-i18n="Install NephroRounds">Install NephroRounds</h3>
+<p id="installHelpText"></p>
+<button class="btn" id="installHelpClose" type="button" data-i18n="Got it">Got it</button>
+</div>
+</div>
 </main>
 </div>
 <div aria-label="Image viewer" aria-modal="true" class="lightbox hidden" data-i18n-aria="Image viewer" id="lightbox" role="dialog">
