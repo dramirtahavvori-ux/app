@@ -1638,6 +1638,24 @@
       line-height: 1.4;
     }
 
+    .account-actions {
+      border-top: 1px solid rgba(0, 0, 0, .08);
+      padding-top: 10px;
+    }
+
+    .account-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-top: 8px;
+    }
+
+    .account-row input {
+      flex: 1 1 220px;
+      min-width: 0;
+    }
+
     .app-copyright.mobile-copyright {
       display: none;
       color: var(--muted, rgba(0, 0, 0, .5));
@@ -3144,6 +3162,19 @@
 <div class="full actions">
 <button class="btn" data-i18n="Save user" type="submit">Save user</button>
 <button class="btn secondary" data-i18n="Cancel" id="cancelUserEdit" type="button">Cancel</button>
+</div>
+<div class="field full account-actions" id="userAccountActions">
+<h4 data-i18n="Password and account" style="margin: 8px 0 4px;">Password and account</h4>
+<p class="hint" data-i18n="Nobody can see a password, not even the owner. You can give this person a new password, or email them a link to choose one themselves.">Nobody can see a password, not even the owner. You can give this person a new password, or email them a link to choose one themselves.</p>
+<div class="account-row">
+<input autocomplete="new-password" data-i18n-ph="New password (at least 8 characters)" id="userNewPassword" minlength="8" placeholder="New password (at least 8 characters)" type="text"/>
+<button class="btn secondary small" data-i18n="Set new password" id="userSetPasswordBtn" type="button">Set new password</button>
+<button class="btn secondary small" data-i18n="Email a password reset link" id="userResetLinkBtn" type="button">Email a password reset link</button>
+</div>
+<div class="account-row">
+<button class="btn secondary small" data-i18n="Block account" id="userBlockBtn" type="button">Block account</button>
+<button class="btn warn small" data-i18n="Delete account" id="userDeleteBtn" type="button">Delete account</button>
+</div>
 </div>
 </form>
 <div class="list" id="usersAdminList" style="margin-top: 14px;"></div>
