@@ -1638,6 +1638,23 @@
       line-height: 1.4;
     }
 
+    .video-host-panel {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 118, 110, .06);
+    }
+
+    .video-person {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid rgba(0, 0, 0, .06);
+    }
+
     .video-frame-wrap {
       position: relative;
       width: 100%;
@@ -2601,6 +2618,15 @@
 <a class="btn secondary small" data-i18n="Open in new tab" href="#" id="videoRoomPopout" rel="noreferrer" target="_blank">Open in new tab</a>
 <button class="btn warn small" data-i18n="Leave video" id="videoRoomLeave" type="button">Leave video</button>
 </div>
+</div>
+<div class="video-host-panel hidden" id="videoHostPanel">
+<div class="account-row">
+<strong data-i18n="Host controls">Host controls</strong>
+<button class="btn secondary small" data-i18n="Allow everyone to talk" id="videoAllowAll" type="button">Allow everyone to talk</button>
+<button class="btn warn small" data-i18n="Mute everyone" id="videoMuteAll" type="button">Mute everyone</button>
+</div>
+<p class="hint" data-i18n="Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.">Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.</p>
+<div class="list" id="videoParticipants"></div>
 </div>
 <div class="video-frame-wrap"><iframe allow="camera; microphone; fullscreen; speaker; display-capture; autoplay; clipboard-write" id="videoRoomFrame" title="Live video"></iframe></div>
 </div>
