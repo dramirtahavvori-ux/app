@@ -1638,6 +1638,11 @@
       line-height: 1.4;
     }
 
+    .app-copyright.mobile-copyright {
+      display: none;
+      color: var(--muted, rgba(0, 0, 0, .5));
+    }
+
     .designer-callout {
       display: flex;
       justify-content: space-between;
@@ -2111,8 +2116,29 @@
       }
 
       .app-shell,
-      .grid {
-        grid-template-columns: 1fr;
+      .grid,
+      .main,
+      .main > section {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .main > section > *,
+      .grid > *,
+      .panel {
+        min-width: 0;
+      }
+
+      .presenter-stage {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .presenter-stage > *,
+      .live-room {
+        min-width: 0;
+      }
+
+      .control-grid {
+        grid-template-columns: repeat(auto-fit, minmax(min(135px, 100%), 1fr));
       }
 
       .sidebar {
@@ -2184,6 +2210,22 @@
 
       .profile-strip > div {
         display: none;
+      }
+
+      .profile-strip {
+        min-width: 0;
+      }
+
+      /* The copyright line does not fit beside Sign out on phones;
+         it moves to the bottom of the page instead. */
+      .profile-strip .app-copyright {
+        display: none;
+      }
+
+      .app-copyright.mobile-copyright {
+        display: block;
+        text-align: center;
+        padding: 24px 12px 12px;
       }
 
       .profile-strip .btn {
@@ -3368,6 +3410,7 @@
 </section>
 </div>
 </section>
+<small class="app-copyright mobile-copyright" dir="auto" id="appCopyrightMobile"></small>
 </main>
 </div>
 <div aria-label="Image viewer" aria-modal="true" class="lightbox hidden" data-i18n-aria="Image viewer" id="lightbox" role="dialog">

@@ -429,6 +429,7 @@ const els = {
   tGradient: $("tGradient"),
   tReset: $("tReset"),
   appCopyright: $("appCopyright"),
+  appCopyrightMobile: $("appCopyrightMobile"),
   openDesigner: $("openDesigner"),
   adminLandingCopyright: $("adminLandingCopyright")
 };
@@ -543,6 +544,7 @@ const PROJECT_STATUS = {
   planning: "Planning", active: "Active", analysis: "Data analysis", writing: "Writing",
   submitted: "Submitted", published: "Published", paused: "Paused"
 };
+const HAND_STATUS = { pending: "Waiting for approval", approved: "Approved", declined: "Declined" };
 const UPDATE_LABELS = { update: "Update", reminder: "Reminder", event: "Event", training: "Training" };
 const updateLabel = key => t(UPDATE_LABELS[key] || "Update");
 const VIEWS = ["report", "updates", "training", "projects", "profile", "presenter", "activity", "admin"];
@@ -801,9 +803,9 @@ async function signIn(event) {
   let email = identifier;
 
   if (!identifier.includes("@")) {
-    email = await lookupEmailForUsername(identifier);
+    email = await lookupEmailForLogin(identifier, password);
     if (!email) {
-      showToast(t("No account found for that username."));
+      showToast(t("Invalid login credentials"));
       return;
     }
   }
@@ -1348,7 +1350,7 @@ function renderLiveRoomAdmin() {
   const mediaUsers = state.users.filter(user => user.role !== "admin");
   els.liveRoomAdminList.innerHTML = `
     <article class="editable-row"><div><strong>Hand-raise requests</strong><p class="hint">${state.handRaises.filter(item => item.status === "pending").length} waiting for approval</p></div><button class="btn secondary small" type="button" data-clear-live-room="all">${t("Clear live room")}</button></article>
-    ${state.handRaises.length ? state.handRaises.map(request => `<article class="editable-row"><div><strong>${escapeHtml(request.profiles?.full_name || t("Participant"))}</strong><p class="hint">Status: ${escapeHtml(request.status)} | ${escapeHtml(formatDate(request.created_at))}</p></div><div class="row-actions"><button class="btn secondary small" type="button" data-hand-raise="${request.id}" data-hand-status="approved">${t("Approve")}</button><button class="btn warn small" type="button" data-hand-raise="${request.id}" data-hand-status="declined">${t("Decline")}</button></div></article>`).join("") : `<div class="empty-state">${t("No hand-raise requests yet.")}</div>`}
+    ${state.handRaises.length ? state.handRaises.map(request => `<article class="editable-row"><div><strong>${escapeHtml(request.profiles?.full_name || t("Participant"))}</strong><p class="hint">${t("Status")}: ${escapeHtml(t(HAND_STATUS[request.status] || request.status))} | ${escapeHtml(formatDate(request.created_at))}</p></div><div class="row-actions"><button class="btn secondary small" type="button" data-hand-raise="${request.id}" data-hand-status="approved">${t("Approve")}</button><button class="btn warn small" type="button" data-hand-raise="${request.id}" data-hand-status="declined">${t("Decline")}</button></div></article>`).join("") : `<div class="empty-state">${t("No hand-raise requests yet.")}</div>`}
     <article class="editable-row"><div><strong>Live questions</strong><p class="hint">${state.liveMessages.length} question${state.liveMessages.length === 1 ? "" : "s"} received</p></div></article>
     ${state.liveMessages.length ? state.liveMessages.map(message => `<article class="chat-message"><strong>${escapeHtml(message.profiles?.full_name || t("Participant"))} <span class="hint">| ${escapeHtml(formatDate(message.created_at))}</span></strong><div>${escapeHtml(message.body)}</div></article>`).join("") : `<div class="empty-state">${t("No live questions yet.")}</div>`}
     <article class="editable-row"><div><strong>Participant audio/video permissions</strong><p class="hint">Allow, mute, or block camera for participants and presenters.</p></div></article>
@@ -2085,9 +2087,8 @@ function hasSubmitted() {
 function getMeetingStartDate() {
   const match = (state.settings.meeting.time || "").match(/(\d{1,2}):(\d{2})/);
   if (!match) return null;
-  const start = new Date();
-  start.setHours(Number(match[1]), Number(match[2]), 0, 0);
-  return start;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: sessionTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  return zonedDate(today, `${match[1]}:${match[2]}`);
 }
 
 function openSlides(id) {
@@ -2152,13 +2153,45 @@ function getInitials(name) {
 }
 
 function formatScheduleDate(value) {
-  if (!value) return "No date";
+  if (!value) return t("No date");
   return new Intl.DateTimeFormat(currentLocale(), { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T00:00:00`));
 }
 
+const US_TIME_ZONES = ["America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York"];
+
+function zoneLabel(date, timeZone) {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" })
+      .formatToParts(date).find(part => part.type === "timeZoneName")?.value || timeZone;
+  } catch {
+    return timeZone;
+  }
+}
+
 function formatTimeRange(item) {
-  if (!item.time) return "No time";
-  return item.endTime ? `${item.time} - ${item.endTime}` : item.time;
+  if (!item.time) return t("No time");
+  const start = sessionStart(item);
+  if (!start) return item.endTime ? `${item.time} - ${item.endTime}` : item.time;
+  const zone = sessionTimeZone();
+  const clockIn = (date, timeZone) => new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(date);
+  const range = item.endTime ? `${clockIn(start, zone)} - ${clockIn(sessionEnd(item), zone)}` : clockIn(start, zone);
+  let text = `${range} ${zoneLabel(start, zone)}`;
+  // Also show the start time in each mainland US time zone.
+  const shownOffsets = [zoneOffsetMs(start.getTime(), zone)];
+  US_TIME_ZONES.forEach(usZone => {
+    const offset = zoneOffsetMs(start.getTime(), usZone);
+    if (shownOffsets.includes(offset)) return;
+    shownOffsets.push(offset);
+    const clock = clockIn(start, usZone);
+    text += ` · ${clock} ${zoneLabel(start, usZone)}`;
+  });
+  // Viewers outside these zones also see the time on their own clock.
+  const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (viewerZone && !shownOffsets.includes(zoneOffsetMs(start.getTime(), viewerZone))) {
+    const local = new Intl.DateTimeFormat(currentLocale(), { weekday: "short", hour: "numeric", minute: "2-digit" }).format(start);
+    text += ` (${local} ${t("your time")})`;
+  }
+  return text;
 }
 
 function formatDate(value) {
@@ -2322,7 +2355,7 @@ function notifyNewUpdates(previousIds) {
 function renderUpdatesAdmin() {
   const items = [...state.announcements].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   els.updatesAdminList.innerHTML = items.length ? items.map(item => `
-    <article class="editable-row"><div><span class="tag ${escapeHtml(item.category || "update")}">${UPDATE_LABELS[item.category] || "Update"}</span>${item.pinned ? ` <span class="tag pin">Pinned</span>` : ""}${item.active === false ? ` <span class="tag">Hidden</span>` : ""}<br><strong>${escapeHtml(item.title)}</strong><p class="hint">${formatDate(item.created_at)}<br>${escapeHtml((item.body || "").slice(0, 160))}</p></div><div class="row-actions"><button class="btn secondary small" type="button" data-edit-update="${item.id}">${t("Edit")}</button><button class="btn warn small" type="button" data-remove-update="${item.id}">${t("Remove")}</button></div></article>`).join("") : `<div class="empty-state">${t("Nothing published yet.")}</div>`;
+    <article class="editable-row"><div><span class="tag ${escapeHtml(item.category || "update")}">${t(UPDATE_LABELS[item.category] || "Update")}</span>${item.pinned ? ` <span class="tag pin">${t("Pinned")}</span>` : ""}${item.active === false ? ` <span class="tag">${t("Hidden")}</span>` : ""}<br><strong>${escapeHtml(item.title)}</strong><p class="hint">${formatDate(item.created_at)}<br>${escapeHtml((item.body || "").slice(0, 160))}</p></div><div class="row-actions"><button class="btn secondary small" type="button" data-edit-update="${item.id}">${t("Edit")}</button><button class="btn warn small" type="button" data-remove-update="${item.id}">${t("Remove")}</button></div></article>`).join("") : `<div class="empty-state">${t("Nothing published yet.")}</div>`;
   els.updatesAdminList.querySelectorAll("[data-edit-update]").forEach(button => button.addEventListener("click", () => editUpdate(button.dataset.editUpdate)));
   els.updatesAdminList.querySelectorAll("[data-remove-update]").forEach(button => button.addEventListener("click", () => confirmDelete("announcements", button.dataset.removeUpdate, "this update")));
 }
@@ -2368,15 +2401,48 @@ function clearUpdateForm() {
 /* ------------------------------------------------------------------
    Sessions, countdown, calendar reminders
 ------------------------------------------------------------------ */
+// Session dates and times are entered as wall-clock times in the organizers'
+// time zone (the same zone the email reminders use), not the viewer's zone.
+function sessionTimeZone() {
+  return reminderSettings().timezone || "America/Los_Angeles";
+}
+
+function zoneOffsetMs(utcMs, timeZone) {
+  const parts = {};
+  new Intl.DateTimeFormat("en-US", {
+    timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit"
+  }).formatToParts(new Date(utcMs)).forEach(part => { parts[part.type] = part.value; });
+  const asUtc = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute, +parts.second);
+  return asUtc - utcMs;
+}
+
+function zonedDate(dateText, timeText, timeZone = sessionTimeZone()) {
+  const d = String(dateText || "").match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const tm = String(timeText || "").match(/^(\d{1,2}):(\d{2})/);
+  if (!d || !tm) return null;
+  const wall = Date.UTC(+d[1], +d[2] - 1, +d[3], +tm[1], +tm[2]);
+  try {
+    let utc = wall - zoneOffsetMs(wall, timeZone);
+    utc = wall - zoneOffsetMs(utc, timeZone);
+    return new Date(utc);
+  } catch {
+    return new Date(`${d[0]}T${tm[1].padStart(2, "0")}:${tm[2]}:00`);
+  }
+}
+
 function sessionStart(item) {
   if (!item?.date || !item.time) return null;
-  return new Date(`${item.date}T${item.time}:00`);
+  return zonedDate(item.date, item.time);
 }
 
 function sessionEnd(item) {
   const start = sessionStart(item);
   if (!start) return null;
-  if (item.endTime) return new Date(`${item.date}T${item.endTime}:00`);
+  if (item.endTime) {
+    const end = zonedDate(item.date, item.endTime);
+    if (end && end > start) return end;
+  }
   return new Date(start.getTime() + 60 * 60000);
 }
 
@@ -2871,9 +2937,9 @@ function safeUrl(value) {
 }
 
 function friendlyError(error) {
-  const message = error?.message || "Something went wrong.";
-  if (/relation .* does not exist|schema cache/i.test(message)) return "This feature needs the latest database update. Please contact the administrator.";
-  if (/row-level security|permission denied/i.test(message)) return "You do not have permission to do that.";
+  const message = error?.message || t("Something went wrong.");
+  if (/relation .* does not exist|schema cache/i.test(message)) return t("This feature needs the latest database update. Please contact the administrator.");
+  if (/row-level security|permission denied/i.test(message)) return t("You do not have permission to do that.");
   return message;
 }
 
@@ -3207,6 +3273,7 @@ function applyLandingDesign(landing, { editing = false } = {}) {
   const copyright = landing.copyright ?? defaultCopyright(landing);
   els.landingFooterName.textContent = editing ? copyright : formatCopyright(copyright, landing.brandName);
   els.appCopyright.textContent = formatCopyright(copyright, landing.brandName);
+  if (els.appCopyrightMobile) els.appCopyrightMobile.textContent = els.appCopyright.textContent;
 
   els.loginView.querySelectorAll("[data-edit-key]").forEach(el => {
     const key = el.dataset.editKey;
@@ -4183,6 +4250,20 @@ async function saveAccessSettings(event) {
   await saveSettings();
 }
 
+// Username sign-in: the database returns the email only with the right password
+// (migration 0006). Older databases fall back to the previous lookup.
+async function lookupEmailForLogin(username, password) {
+  const { data, error } = await supabase.rpc("email_for_login", { lookup: username, pass: password });
+  if (!error) return data || "";
+  return lookupEmailForUsername(username);
+}
+
+async function isUsernameTaken(username) {
+  const { data, error } = await supabase.rpc("username_taken", { lookup: username });
+  if (!error) return Boolean(data);
+  return Boolean(await lookupEmailForUsername(username));
+}
+
 async function lookupEmailForUsername(username) {
   const { data, error } = await supabase.rpc("email_for_username", { lookup: username });
   if (!error) return data || "";
@@ -4225,7 +4306,7 @@ async function signUp(event) {
   submit.disabled = true;
   try {
     const username = els.signupUsername.value.trim().toLowerCase();
-    const taken = await lookupEmailForUsername(username);
+    const taken = await isUsernameTaken(username);
     if (taken) {
       showToast(t("That username is already taken."));
       return;
