@@ -13,6 +13,7 @@
     "@daily-co/daily-js": "^0.95.0",
     "@supabase/supabase-js": "^2.45.0",
     "pdfjs-dist": "^6.5.438",
+    "pptx-preview": "^1.0.7",
     "vite": "^8.4.2"
   }
 }
