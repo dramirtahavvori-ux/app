@@ -651,7 +651,9 @@ export const DICT = {
     "The slides could not be loaded. Check that the PDF was uploaded to the session.": "No se pudieron cargar las diapositivas. Compruebe que el PDF se subió a la sesión.",
     "Answer this question to see the next slides.": "Responda esta pregunta para ver las siguientes diapositivas.",
     "Answer now": "Responder ahora",
-    "Live slides": "Diapositivas en vivo"
+    "Live slides": "Diapositivas en vivo",
+    "The slides could not be loaded. Check that the file was uploaded to the session.": "No se pudieron cargar las diapositivas. Compruebe que el archivo se subió a la sesión.",
+    "Only PDF and PowerPoint (.pptx) slides can be shown here. For other files, use Share in the video.": "Aquí solo se pueden mostrar diapositivas PDF y PowerPoint (.pptx). Para otros archivos, use Compartir en el video."
   },
   "fr": {
     "Email reminders: On": "Rappels par e-mail : activés",
@@ -1295,7 +1297,9 @@ export const DICT = {
     "The slides could not be loaded. Check that the PDF was uploaded to the session.": "Impossible de charger les diapositives. Vérifiez que le PDF a été ajouté à la séance.",
     "Answer this question to see the next slides.": "Répondez à cette question pour voir les diapositives suivantes.",
     "Answer now": "Répondre maintenant",
-    "Live slides": "Diapositives en direct"
+    "Live slides": "Diapositives en direct",
+    "The slides could not be loaded. Check that the file was uploaded to the session.": "Impossible de charger les diapositives. Vérifiez que le fichier a été ajouté à la séance.",
+    "Only PDF and PowerPoint (.pptx) slides can be shown here. For other files, use Share in the video.": "Seules les diapositives PDF et PowerPoint (.pptx) peuvent être affichées ici. Pour les autres fichiers, utilisez Partager dans la vidéo."
   },
   "fa": {
     "Email reminders: On": "یادآوری ایمیلی: روشن",
@@ -1939,7 +1943,9 @@ export const DICT = {
     "The slides could not be loaded. Check that the PDF was uploaded to the session.": "اسلایدها باز نشدند. بررسی کنید که PDF برای این جلسه آپلود شده باشد.",
     "Answer this question to see the next slides.": "برای دیدن اسلایدهای بعدی به این سؤال جواب بدهید.",
     "Answer now": "همین حالا جواب بدهید",
-    "Live slides": "اسلایدهای زنده"
+    "Live slides": "اسلایدهای زنده",
+    "The slides could not be loaded. Check that the file was uploaded to the session.": "اسلایدها باز نشدند. بررسی کنید که فایل برای این جلسه آپلود شده باشد.",
+    "Only PDF and PowerPoint (.pptx) slides can be shown here. For other files, use Share in the video.": "اینجا فقط اسلایدهای PDF و PowerPoint ‏(.pptx) نمایش داده می‌شوند. برای فایل‌های دیگر از Share در ویدئو استفاده کنید."
   },
   "tr": {
     "Email reminders: On": "E-posta hatırlatmaları: Açık",
@@ -2583,6 +2589,8 @@ export const DICT = {
     "The slides could not be loaded. Check that the PDF was uploaded to the session.": "Slaytlar yüklenemedi. PDF'nin oturuma yüklendiğini kontrol edin.",
     "Answer this question to see the next slides.": "Sonraki slaytları görmek için bu soruyu yanıtlayın.",
     "Answer now": "Şimdi yanıtla",
-    "Live slides": "Canlı slaytlar"
+    "Live slides": "Canlı slaytlar",
+    "The slides could not be loaded. Check that the file was uploaded to the session.": "Slaytlar yüklenemedi. Dosyanın oturuma yüklendiğini kontrol edin.",
+    "Only PDF and PowerPoint (.pptx) slides can be shown here. For other files, use Share in the video.": "Burada yalnızca PDF ve PowerPoint (.pptx) slaytları gösterilebilir. Diğer dosyalar için videoda Paylaş'ı kullanın."
   }
 };
