@@ -556,7 +556,14 @@ export const DICT = {
     "Opened a certificate": "Abrió un certificado",
     "Screenshot attempt": "Intento de captura de pantalla",
     "Print attempt": "Intento de impresión",
-    "Copy attempt": "Intento de copia"
+    "Copy attempt": "Intento de copia",
+    "No date": "Sin fecha",
+    "No time": "Sin hora",
+    "your time": "su hora",
+    "Declined": "Rechazado",
+    "Something went wrong.": "Algo salió mal.",
+    "This feature needs the latest database update. Please contact the administrator.": "Esta función requiere la última actualización de la base de datos. Contacte al administrador.",
+    "You do not have permission to do that.": "No tiene permiso para hacer eso."
   },
   "fr": {
     "Email reminders: On": "Rappels par e-mail : activés",
@@ -1105,7 +1112,14 @@ export const DICT = {
     "Opened a certificate": "A ouvert un certificat",
     "Screenshot attempt": "Tentative de capture d'écran",
     "Print attempt": "Tentative d'impression",
-    "Copy attempt": "Tentative de copie"
+    "Copy attempt": "Tentative de copie",
+    "No date": "Sans date",
+    "No time": "Sans heure",
+    "your time": "votre heure",
+    "Declined": "Refusé",
+    "Something went wrong.": "Une erreur s'est produite.",
+    "This feature needs the latest database update. Please contact the administrator.": "Cette fonction nécessite la dernière mise à jour de la base de données. Veuillez contacter l'administrateur.",
+    "You do not have permission to do that.": "Vous n'avez pas l'autorisation de faire cela."
   },
   "fa": {
     "Email reminders: On": "یادآوری ایمیلی: روشن",
@@ -1654,7 +1668,14 @@ export const DICT = {
     "Opened a certificate": "باز کردن گواهی",
     "Screenshot attempt": "تلاش برای اسکرین‌شات",
     "Print attempt": "تلاش برای چاپ",
-    "Copy attempt": "تلاش برای کپی"
+    "Copy attempt": "تلاش برای کپی",
+    "No date": "بدون تاریخ",
+    "No time": "بدون ساعت",
+    "your time": "به وقت شما",
+    "Declined": "ردشده",
+    "Something went wrong.": "مشکلی پیش آمد.",
+    "This feature needs the latest database update. Please contact the administrator.": "این بخش به آخرین به‌روزرسانی پایگاه داده نیاز دارد. لطفاً با مدیر تماس بگیرید.",
+    "You do not have permission to do that.": "شما اجازهٔ انجام این کار را ندارید."
   },
   "tr": {
     "Email reminders: On": "E-posta hatırlatmaları: Açık",
@@ -2203,6 +2224,13 @@ export const DICT = {
     "Opened a certificate": "Sertifika açtı",
     "Screenshot attempt": "Ekran görüntüsü girişimi",
     "Print attempt": "Yazdırma girişimi",
-    "Copy attempt": "Kopyalama girişimi"
+    "Copy attempt": "Kopyalama girişimi",
+    "No date": "Tarih yok",
+    "No time": "Saat yok",
+    "your time": "sizin saatinizle",
+    "Declined": "Reddedildi",
+    "Something went wrong.": "Bir sorun oluştu.",
+    "This feature needs the latest database update. Please contact the administrator.": "Bu özellik için en son veritabanı güncellemesi gerekiyor. Lütfen yöneticiyle iletişime geçin.",
+    "You do not have permission to do that.": "Bunu yapma izniniz yok."
   }
 };
