@@ -103,6 +103,10 @@ const els = {
   presenterView: $("presenterView"),
   adminView: $("adminView"),
   meetingLink: $("meetingLink"),
+  videoRoom: $("videoRoom"),
+  videoRoomFrame: $("videoRoomFrame"),
+  videoRoomPopout: $("videoRoomPopout"),
+  videoRoomLeave: $("videoRoomLeave"),
   copyMeetingLink: $("copyMeetingLink"),
   reportHeading: $("reportHeading"),
   reportSubheading: $("reportSubheading"),
@@ -185,6 +189,7 @@ const els = {
   questionForm: $("questionForm"),
   questionId: $("questionId"),
   questionText: $("questionText"),
+  questionCorrect: $("questionCorrect"),
   questionOptions: $("questionOptions"),
   cancelQuestionEdit: $("cancelQuestionEdit"),
   questionsAdminList: $("questionsAdminList"),
@@ -639,6 +644,13 @@ function bindEvents() {
   els.cancelQuestionEdit.addEventListener("click", clearQuestionForm);
   els.userForm.addEventListener("submit", saveProfileFromAdmin);
   els.userSetPasswordBtn?.addEventListener("click", setPasswordForUser);
+  els.meetingLink.addEventListener("click", event => {
+    const url = state.settings.meeting?.url || "";
+    if (!isEmbeddableVideo(url)) return;
+    event.preventDefault();
+    openVideoRoom(url);
+  });
+  els.videoRoomLeave?.addEventListener("click", closeVideoRoom);
   els.userResetLinkBtn?.addEventListener("click", sendResetLinkForUser);
   els.userBlockBtn?.addEventListener("click", () => toggleBlockUser(els.userId.value));
   els.userDeleteBtn?.addEventListener("click", deleteEditedUser);
@@ -869,6 +881,7 @@ async function hydrateSession(user) {
 
 async function signOut() {
   logActivity("sign_out", {});
+  closeVideoRoom();
   stopLocalMedia();
   if (activityChannel) {
     supabase.removeChannel(activityChannel);
@@ -905,7 +918,7 @@ async function loadSharedData() {
     supabase.from("profiles").select("*").order("full_name"),
     supabase.from("schedules").select("*").order("date").order("start_time"),
     supabase.from("people").select("*").order("type").order("name"),
-    supabase.from("questions").select("*").eq("active", true).order("sort_order"),
+    supabase.from("questions").select("*").order("sort_order").order("created_at"),
     supabase.from("answers").select("*, profiles(full_name, username), questions(text)").order("submitted_at", { ascending: false }),
     supabase.from("announcements").select("*").order("created_at", { ascending: false }),
     supabase.from("live_messages").select("*, profiles(full_name, role)").order("created_at", { ascending: false }).limit(100),
@@ -930,6 +943,11 @@ async function loadSharedData() {
   state.people = (peopleResult.data || []).map(normalizePerson);
   state.questions = (questionsResult.data || []).map(normalizeQuestion);
   state.answers = answersResult.data || [];
+  state.questionKeys = {};
+  if (isStaff()) {
+    const keys = await supabase.from("question_keys").select("*");
+    (keys.data || []).forEach(row => { state.questionKeys[row.question_id] = row.correct_option || ""; });
+  }
   state.announcements = announcementsResult.data || [];
   state.liveMessages = messagesResult.data || [];
   state.handRaises = handRaisesResult.data || [];
@@ -1150,35 +1168,97 @@ function renderPersonCard(person) {
   return `<article class="person-card">${renderAvatar(person)}<div><h4>${escapeHtml(person.name)}</h4><div class="meta">${escapeHtml(person.role)}<br>${escapeHtml(person.institution)}${person.location ? `<br>${escapeHtml(person.location)}` : ""}</div><p class="hint">${escapeHtml(person.introduction || "")}</p></div></article>`;
 }
 
+let knownOpenQuestions = null;
+
+function answersFor(questionId) {
+  return state.answers
+    .filter(answer => answer.question_id === questionId)
+    .sort((a, b) => new Date(a.submitted_at) - new Date(b.submitted_at));
+}
+
+function secondsAfterOpen(question, answer) {
+  if (!question.openedAt || !answer.submitted_at) return "";
+  const seconds = Math.max(0, Math.round((new Date(answer.submitted_at) - new Date(question.openedAt)) / 1000));
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${String(seconds % 60).padStart(2, "0")}s`;
+}
+
+function questionResultsHtml(question) {
+  const rows = answersFor(question.id);
+  const correct = state.questionKeys?.[question.id] || "";
+  if (!rows.length) return `<div class="empty-state">${t("No answers yet.")}</div>`;
+  return `<div class="table-wrap"><table class="table"><thead><tr><th>#</th><th>${t("Name")}</th><th>${t("Answer")}</th><th>${t("Reason")}</th><th>${t("Time")}</th></tr></thead><tbody>${rows.map((answer, index) => {
+    const right = correct && answer.choice === correct;
+    return `<tr${right ? ' class="correct-row"' : ""}><td>${index + 1}</td><td>${escapeHtml(answer.profiles?.full_name || answer.profiles?.username || t("Participant"))}</td><td>${escapeHtml(answer.choice)}${right ? " ✓" : ""}</td><td>${escapeHtml(answer.reason)}</td><td>${escapeHtml(secondsAfterOpen(question, answer))}<br><span class="hint">${escapeHtml(new Date(answer.submitted_at).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit", second: "2-digit" }))}</span></td></tr>`;
+  }).join("")}</tbody></table></div>`;
+}
+
+const openResults = new Set();
+
 function renderQuestions() {
   els.questions.innerHTML = "";
-  const activeIds = new Set(state.questions.map(question => question.id));
-  const myAnswers = state.answers.filter(answer => answer.user_id === currentUser?.id && activeIds.has(answer.question_id));
-  const locked = myAnswers.length > 0;
-  els.lockedLabel.classList.toggle("hidden", !locked);
-  els.submitAnswers.disabled = locked || state.questions.length === 0;
-  els.submitAnswers.textContent = locked ? t("Answers submitted") : t("Submit answers");
-  els.submitState.textContent = locked ? t("Submitted") : t("Awaiting response");
-  if (!state.questions.length) {
-    els.questions.innerHTML = `<div class="empty-state">${t("No questions have been added for this round.")}</div>`;
+  els.submitAnswers.classList.add("hidden");
+  const staff = isStaff();
+  const visible = state.questions.filter(question => staff || question.liveState === "open" || question.liveState === "closed");
+  const mine = state.answers.filter(answer => answer.user_id === currentUser?.id);
+  const answeredAll = visible.length > 0 && visible.every(question => question.liveState !== "open" || mine.some(answer => answer.question_id === question.id));
+  els.lockedLabel.classList.toggle("hidden", staff || !mine.length || !answeredAll);
+
+  // Tell people when a new question opens
+  const openNow = new Set(state.questions.filter(question => question.liveState === "open").map(question => question.id));
+  if (knownOpenQuestions && !staff) {
+    const fresh = state.questions.find(question => openNow.has(question.id) && !knownOpenQuestions.has(question.id));
+    if (fresh) {
+      const number = visible.indexOf(fresh) + 1;
+      showToast(`${t("New question is open:")} ${number}. ${fresh.text.slice(0, 80)}`);
+      requestAnimationFrame(() => els.questions.querySelector(`[data-question-card="${fresh.id}"]`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    }
+  }
+  knownOpenQuestions = openNow;
+
+  if (!visible.length) {
+    els.questions.innerHTML = `<div class="empty-state">${t("Questions will appear here when the presenter opens them.")}</div>`;
     return;
   }
-  state.questions.forEach((question, index) => {
-    const saved = myAnswers.find(answer => answer.question_id === question.id);
+  visible.forEach((question, index) => {
+    const saved = mine.find(answer => answer.question_id === question.id);
+    const isOpen = question.liveState === "open";
     const answer = saved ? { choice: saved.choice, reason: saved.reason } : normalizeAnswer(draftAnswers[question.id]);
+    const canAnswer = isOpen && !saved && !staff;
+    const count = staff ? answersFor(question.id).length : 0;
+    const statePill = question.liveState === "open"
+      ? `<span class="pill live-pill">● ${t("Live — answer now")}</span>`
+      : question.liveState === "closed" ? `<span class="pill">${t("Closed")}</span>` : `<span class="pill">${t("Not opened yet")}</span>`;
     const node = document.createElement("article");
-    node.className = "question";
-    node.innerHTML = `
-      <div class="split-title"><strong>${index + 1}. ${escapeHtml(question.text)}</strong>${saved ? `<span class="pill">Locked</span>` : ""}</div>
-      <div class="options">${question.options.map(option => `<button class="option ${answer.choice === option ? "selected" : ""}" type="button" ${saved ? "disabled" : ""} data-question="${question.id}" data-option="${escapeHtml(option)}">${escapeHtml(option)}</button>`).join("")}</div>
-      <div class="reason-box"><label for="reason-${question.id}">${t("Reason for your choice")}</label>${saved ? `<div class="locked-reason">${escapeHtml(answer.reason || t("No reason provided"))}</div>` : `<textarea id="reason-${question.id}" data-reason-question="${question.id}" placeholder="${t("Briefly explain why you selected this answer.")}">${escapeHtml(answer.reason || "")}</textarea>`}</div>`;
+    node.className = `question${isOpen ? " question-live" : ""}`;
+    node.dataset.questionCard = question.id;
+    const staffBar = staff ? `<div class="question-controls">
+        ${question.liveState !== "open" ? `<button class="btn small" type="button" data-q-state="open" data-q-id="${question.id}">${question.liveState === "closed" ? t("Reopen") : t("Open for everyone")}</button>` : `<button class="btn warn small" type="button" data-q-state="closed" data-q-id="${question.id}">${t("Close answers")}</button>`}
+        ${question.liveState === "closed" ? `<button class="btn secondary small" type="button" data-q-state="draft" data-q-id="${question.id}">${t("Hide again")}</button>` : ""}
+        <button class="btn secondary small" type="button" data-q-results="${question.id}">${t("Answers")} (${count})</button>
+        ${state.questionKeys?.[question.id] ? `<span class="hint">${t("Correct answer:")} ${escapeHtml(state.questionKeys[question.id])}</span>` : ""}
+      </div>${openResults.has(question.id) ? questionResultsHtml(question) : ""}` : "";
+    let body;
+    if (canAnswer) {
+      body = `<div class="options">${question.options.map(option => `<button class="option ${answer.choice === option ? "selected" : ""}" type="button" data-question="${question.id}" data-option="${escapeHtml(option)}">${escapeHtml(option)}</button>`).join("")}</div>
+        <div class="reason-box"><label for="reason-${question.id}">${t("Reason for your choice")}</label><textarea id="reason-${question.id}" data-reason-question="${question.id}" placeholder="${t("Briefly explain why you selected this answer.")}">${escapeHtml(answer.reason || "")}</textarea></div>
+        <button class="btn" type="button" data-submit-question="${question.id}" style="margin-top: 10px;">${t("Submit this answer")}</button>
+        <p class="hint">${t("Once submitted, your answer cannot be changed.")}</p>`;
+    } else if (saved) {
+      body = `<div class="options">${question.options.map(option => `<button class="option ${saved.choice === option ? "selected" : ""}" type="button" disabled>${escapeHtml(option)}</button>`).join("")}</div>
+        <div class="reason-box"><label>${t("Reason for your choice")}</label><div class="locked-reason">${escapeHtml(saved.reason || t("No reason provided"))}</div></div>
+        <p class="hint">🔒 ${t("Submitted and locked")} · ${escapeHtml(new Date(saved.submitted_at).toLocaleTimeString(currentLocale(), { hour: "numeric", minute: "2-digit", second: "2-digit" }))}</p>`;
+    } else {
+      body = `<div class="options">${question.options.map(option => `<button class="option" type="button" disabled>${escapeHtml(option)}</button>`).join("")}</div>
+        ${!staff && question.liveState === "closed" ? `<p class="hint">${t("This question is closed. No answer was submitted.")}</p>` : ""}`;
+    }
+    node.innerHTML = `<div class="split-title"><strong>${index + 1}. ${escapeHtml(question.text)}</strong>${statePill}</div>${body}${staffBar}`;
     els.questions.append(node);
   });
-  els.questions.querySelectorAll(".option").forEach(button => {
+  els.questions.querySelectorAll(".option:not([disabled])").forEach(button => {
     button.addEventListener("click", () => {
       const existing = normalizeAnswer(draftAnswers[button.dataset.question]);
       draftAnswers[button.dataset.question] = { ...existing, choice: button.dataset.option };
-      renderQuestions();
+      els.questions.querySelectorAll(`.option[data-question="${button.dataset.question}"]`).forEach(other => other.classList.toggle("selected", other === button));
     });
   });
   els.questions.querySelectorAll("[data-reason-question]").forEach(textarea => {
@@ -1187,6 +1267,46 @@ function renderQuestions() {
       draftAnswers[textarea.dataset.reasonQuestion] = { ...existing, reason: textarea.value };
     });
   });
+  els.questions.querySelectorAll("[data-submit-question]").forEach(button => button.addEventListener("click", () => submitOneAnswer(button.dataset.submitQuestion, button)));
+  els.questions.querySelectorAll("[data-q-state]").forEach(button => button.addEventListener("click", () => setQuestionState(button.dataset.qId, button.dataset.qState)));
+  els.questions.querySelectorAll("[data-q-results]").forEach(button => button.addEventListener("click", () => {
+    const id = button.dataset.qResults;
+    if (openResults.has(id)) openResults.delete(id); else openResults.add(id);
+    renderQuestions();
+  }));
+}
+
+async function setQuestionState(id, liveState) {
+  const { error } = await supabase.rpc("set_question_live_state", { qid: id, new_state: liveState });
+  if (error) {
+    if (/set_question_live_state/.test(error.message || "")) return showToast(t("This feature needs the latest database update. Please contact the administrator."));
+    return showToast(friendlyError(error));
+  }
+  logActivity("question_" + liveState, { title: state.questions.find(question => question.id === id)?.text?.slice(0, 120) || "" });
+  await loadSharedData();
+  renderAll();
+}
+
+async function submitOneAnswer(questionId, button) {
+  if (!currentUser) return;
+  const answer = normalizeAnswer(draftAnswers[questionId]);
+  const reasonBox = els.questions.querySelector(`[data-reason-question="${questionId}"]`);
+  if (reasonBox) answer.reason = reasonBox.value;
+  if (!answer.choice) return showToast(t("Choose an answer first."));
+  if (!answer.reason.trim()) return showToast(t("Please write a short reason for your answer."));
+  button.disabled = true;
+  const { error } = await supabase.from("answers").insert({ user_id: currentUser.id, question_id: questionId, choice: answer.choice, reason: answer.reason.trim() });
+  if (error) {
+    button.disabled = false;
+    if (/duplicate|unique/i.test(error.message)) return showToast(t("You already answered this question."));
+    if (/row-level security/i.test(error.message)) return showToast(t("This question is closed."));
+    return showToast(friendlyError(error));
+  }
+  logActivity("answer_submitted", { title: state.questions.find(question => question.id === questionId)?.text?.slice(0, 120) || "" });
+  delete draftAnswers[questionId];
+  await loadSharedData();
+  renderAll();
+  showToast(t("Answer submitted and locked."));
 }
 
 function renderLiveRoom() {
@@ -1319,9 +1439,10 @@ function renderPeopleAdmin() {
 
 function renderQuestionsAdmin() {
   els.questionsAdminList.innerHTML = state.questions.length ? state.questions.map(question => `
-    <article class="editable-row"><div><strong>${escapeHtml(question.text)}</strong><p class="hint">${question.options.map(escapeHtml).join(", ")}</p></div><div class="row-actions"><button class="btn secondary small" type="button" data-edit-question="${question.id}">${t("Edit")}</button><button class="btn warn small" type="button" data-remove-question="${question.id}">${t("Remove")}</button></div></article>`).join("") : `<div class="empty-state">${t("No questions yet.")}</div>`;
+    <article class="editable-row"><div><strong>${escapeHtml(question.text)}</strong><p class="hint">${question.options.map(escapeHtml).join(", ")}${state.questionKeys?.[question.id] ? ` · ${t("Correct answer:")} ${escapeHtml(state.questionKeys[question.id])}` : ""}<br>${t(question.liveState === "open" ? "Live — answer now" : question.liveState === "closed" ? "Closed" : "Not opened yet")} · ${t("Answers")}: ${answersFor(question.id).length}</p></div><div class="row-actions">${question.liveState === "open" ? `<button class="btn warn small" type="button" data-admin-q-state="closed" data-q-id="${question.id}">${t("Close answers")}</button>` : `<button class="btn small" type="button" data-admin-q-state="open" data-q-id="${question.id}">${question.liveState === "closed" ? t("Reopen") : t("Open for everyone")}</button>`}<button class="btn secondary small" type="button" data-edit-question="${question.id}">${t("Edit")}</button><button class="btn warn small" type="button" data-remove-question="${question.id}">${t("Remove")}</button></div></article>`).join("") : `<div class="empty-state">${t("No questions yet.")}</div>`;
   els.questionsAdminList.querySelectorAll("[data-edit-question]").forEach(button => button.addEventListener("click", () => editQuestion(button.dataset.editQuestion)));
   els.questionsAdminList.querySelectorAll("[data-remove-question]").forEach(button => button.addEventListener("click", () => deleteRow("questions", button.dataset.removeQuestion)));
+  els.questionsAdminList.querySelectorAll("[data-admin-q-state]").forEach(button => button.addEventListener("click", () => setQuestionState(button.dataset.qId, button.dataset.adminQState)));
 }
 
 function renderUsersAdmin() {
@@ -1462,17 +1583,32 @@ function renderThankYouCards() {
 }
 
 function renderAnswers() {
-  if (!state.answers.length) {
+  const asked = state.questions.filter(question => question.liveState !== "draft" || answersFor(question.id).length);
+  if (!asked.length) {
     els.answersTable.innerHTML = `<div class="empty-state">${t("No responses submitted yet.")}</div>`;
     return;
   }
-  const grouped = new Map();
-  state.answers.forEach(answer => {
-    const key = answer.user_id;
-    if (!grouped.has(key)) grouped.set(key, { user: answer.profiles?.full_name || "Participant", submittedAt: answer.submitted_at, answers: [] });
-    grouped.get(key).answers.push(answer);
+  els.answersTable.innerHTML = `<div class="actions" style="margin-bottom: 10px;"><button class="btn secondary small" type="button" id="exportAnswersCsv">${t("Export all answers (CSV / Excel)")}</button></div>` +
+    asked.map((question, index) => `<div class="panel" style="margin-bottom: 12px;"><div class="split-title"><strong>${index + 1}. ${escapeHtml(question.text)}</strong><span class="pill">${t(question.liveState === "open" ? "Live — answer now" : question.liveState === "closed" ? "Closed" : "Not opened yet")}</span></div>${state.questionKeys?.[question.id] ? `<p class="hint">${t("Correct answer:")} ${escapeHtml(state.questionKeys[question.id])}</p>` : ""}${questionResultsHtml(question)}</div>`).join("");
+  document.getElementById("exportAnswersCsv")?.addEventListener("click", exportAnswersCsv);
+}
+
+function exportAnswersCsv() {
+  const cell = value => `"${String(value ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Question #", "Question", "Order", "Name", "Username", "Answer", "Correct", "Reason", "Seconds after opening", "Submitted at"].map(cell).join(",")];
+  state.questions.forEach((question, qIndex) => {
+    const correct = state.questionKeys?.[question.id] || "";
+    answersFor(question.id).forEach((answer, index) => {
+      const seconds = question.openedAt ? Math.max(0, Math.round((new Date(answer.submitted_at) - new Date(question.openedAt)) / 1000)) : "";
+      lines.push([qIndex + 1, question.text, index + 1, answer.profiles?.full_name || "", answer.profiles?.username || "", answer.choice, correct ? (answer.choice === correct ? "yes" : "no") : "", answer.reason, seconds, new Date(answer.submitted_at).toISOString()].map(cell).join(","));
+    });
   });
-  els.answersTable.innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>User</th><th>Submitted</th><th>Answers</th></tr></thead><tbody>${[...grouped.values()].map(group => `<tr><td>${escapeHtml(group.user)}</td><td>${formatDate(group.submittedAt)}</td><td>${group.answers.map(answer => `<div><b>${escapeHtml(answer.questions?.text || "Question")}</b><br>Choice: ${escapeHtml(answer.choice)}<br>Reason: ${escapeHtml(answer.reason)}</div>`).join("<br>")}</td></tr>`).join("")}</tbody></table></div>`;
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `answers-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 2000);
 }
 
 async function saveLanding(event) {
@@ -1585,8 +1721,14 @@ async function saveQuestion(event) {
     updated_by: currentUser.id,
     created_by: currentUser.id
   };
-  const { error } = await supabase.from("questions").upsert(payload);
-  if (error) return showToast(error.message);
+  if (!payload.id) payload.sort_order = state.questions.length + 1;
+  const { data, error } = await supabase.from("questions").upsert(payload).select("id").single();
+  if (error) return showToast(friendlyError(error));
+  const correct = els.questionCorrect?.value.trim() || "";
+  if (correct && !payload.options.includes(correct)) showToast(t("The correct answer must match one of the options exactly."));
+  if (data?.id && (correct || state.questionKeys?.[data.id])) {
+    await supabase.from("question_keys").upsert({ question_id: data.id, correct_option: payload.options.includes(correct) ? correct : "" });
+  }
   clearQuestionForm();
   await loadSharedData();
   renderAll();
@@ -1845,6 +1987,7 @@ function editQuestion(id) {
   els.questionId.value = question.id;
   els.questionText.value = question.text;
   els.questionOptions.value = question.options.join(", ");
+  if (els.questionCorrect) els.questionCorrect.value = state.questionKeys?.[question.id] || "";
 }
 
 function editUser(id) {
@@ -2162,8 +2305,17 @@ function normalizeQuestion(row) {
   return {
     id: row.id,
     text: row.text,
-    options: Array.isArray(row.options) ? row.options : ["Yes", "No"]
+    options: Array.isArray(row.options) ? row.options : ["Yes", "No"],
+    // Databases before update 0008 have no live_state: treat active questions as open.
+    liveState: row.live_state || (row.active === false ? "draft" : "open"),
+    openedAt: row.opened_at || null,
+    closedAt: row.closed_at || null,
+    active: row.active !== false
   };
+}
+
+function isStaff() {
+  return currentUser?.status !== "pending" && (currentUser?.role === "admin" || currentUser?.role === "presenter");
 }
 
 function getMediaControl(userId) {
@@ -2184,6 +2336,38 @@ function formatMeetingTime(text) {
   const next = getNextSession();
   const date = next?.date || new Intl.DateTimeFormat("en-CA", { timeZone: sessionTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   return formatTimeRange({ date, time: match[1].padStart(5, "0"), endTime: match[2] ? match[2].padStart(5, "0") : "" });
+}
+
+// Video rooms that can run inside the app (Daily, or a self-hosted Jitsi / Whereby room).
+// Zoom, Teams and Google Meet do not allow this, so they still open in their own app.
+function isEmbeddableVideo(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return /(^|\.)daily\.co$/.test(host) || /(^|\.)whereby\.com$/.test(host) || /(^|\.)8x8\.vc$/.test(host);
+  } catch {
+    return false;
+  }
+}
+
+function openVideoRoom(url) {
+  let src = url;
+  try {
+    const parsed = new URL(url);
+    if (/daily\.co$/.test(parsed.hostname) && currentUser?.name && !parsed.searchParams.has("t")) {
+      parsed.searchParams.set("userName", currentUser.name);
+    }
+    src = parsed.toString();
+  } catch { /* keep the link as it is */ }
+  els.videoRoomFrame.src = src;
+  els.videoRoomPopout.href = url;
+  els.videoRoom.classList.remove("hidden");
+  els.videoRoom.scrollIntoView({ behavior: "smooth", block: "start" });
+  logActivity("video_join", { title: "in-app video" });
+}
+
+function closeVideoRoom() {
+  els.videoRoomFrame.src = "about:blank";
+  els.videoRoom.classList.add("hidden");
 }
 
 function getMeetingStartDate() {
