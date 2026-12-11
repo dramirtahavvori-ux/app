@@ -627,7 +627,8 @@ export const DICT = {
     "Allow voice and video": "Permitir voz y video",
     "No attendees in the video yet.": "Aún no hay asistentes en el video.",
     "Everyone can now use their microphone and camera.": "Ahora todos pueden usar micrófono y cámara.",
-    "Everyone is muted. Allow people one by one.": "Todos silenciados. Permita a las personas una por una."
+    "Everyone is muted. Allow people one by one.": "Todos silenciados. Permita a las personas una por una.",
+    "Answer to continue watching. You can still hear the speaker.": "Responda para seguir viendo. Puede seguir escuchando al ponente."
   },
   "fr": {
     "Email reminders: On": "Rappels par e-mail : activés",
@@ -1247,7 +1248,8 @@ export const DICT = {
     "Allow voice and video": "Autoriser voix et vidéo",
     "No attendees in the video yet.": "Pas encore de participants dans la vidéo.",
     "Everyone can now use their microphone and camera.": "Tout le monde peut maintenant utiliser micro et caméra.",
-    "Everyone is muted. Allow people one by one.": "Tout le monde est coupé. Autorisez les personnes une par une."
+    "Everyone is muted. Allow people one by one.": "Tout le monde est coupé. Autorisez les personnes une par une.",
+    "Answer to continue watching. You can still hear the speaker.": "Répondez pour continuer à regarder. Vous entendez toujours l'intervenant."
   },
   "fa": {
     "Email reminders: On": "یادآوری ایمیلی: روشن",
@@ -1867,7 +1869,8 @@ export const DICT = {
     "Allow voice and video": "اجازهٔ صدا و تصویر",
     "No attendees in the video yet.": "هنوز شرکت‌کننده‌ای وارد ویدئو نشده.",
     "Everyone can now use their microphone and camera.": "حالا همه می‌توانند از میکروفون و دوربین استفاده کنند.",
-    "Everyone is muted. Allow people one by one.": "همه بی‌صدا شدند. به هر نفر جداگانه اجازه بدهید."
+    "Everyone is muted. Allow people one by one.": "همه بی‌صدا شدند. به هر نفر جداگانه اجازه بدهید.",
+    "Answer to continue watching. You can still hear the speaker.": "برای ادامهٔ تماشا جواب بدهید. صدای سخنران را همچنان می‌شنوید."
   },
   "tr": {
     "Email reminders: On": "E-posta hatırlatmaları: Açık",
@@ -2487,6 +2490,7 @@ export const DICT = {
     "Allow voice and video": "Ses ve görüntüye izin ver",
     "No attendees in the video yet.": "Videoda henüz katılımcı yok.",
     "Everyone can now use their microphone and camera.": "Artık herkes mikrofon ve kamerasını kullanabilir.",
-    "Everyone is muted. Allow people one by one.": "Herkes sessize alındı. Kişilere tek tek izin verin."
+    "Everyone is muted. Allow people one by one.": "Herkes sessize alındı. Kişilere tek tek izin verin.",
+    "Answer to continue watching. You can still hear the speaker.": "İzlemeye devam etmek için yanıtlayın. Konuşmacıyı duymaya devam edersiniz."
   }
 };
