@@ -8,7 +8,7 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   console.warn("Missing SUPABASE_URL or SUPABASE_ANON_KEY. Configure environment variables before running the app.");
 }
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { experimental: { passkey: true } } });
 
 const defaults = {
   landing: {
@@ -269,6 +269,11 @@ const els = {
   thankYouList: $("thankYouList"),
   answersTable: $("answersTable"),
   toast: $("toast"),
+  passkeyLoginBtn: $("passkeyLoginBtn"),
+  passkeyPanel: $("passkeyPanel"),
+  passkeyList: $("passkeyList"),
+  passkeyAddBtn: $("passkeyAddBtn"),
+  passkeyNote: $("passkeyNote"),
   installAppBtn: $("installAppBtn"),
   installHelp: $("installHelp"),
   installHelpText: $("installHelpText"),
@@ -615,6 +620,9 @@ async function boot() {
 
 function bindEvents() {
   els.loginForm.addEventListener("submit", signIn);
+  els.passkeyLoginBtn?.addEventListener("click", signInWithFaceId);
+  els.passkeyAddBtn?.addEventListener("click", addPasskey);
+  els.passkeyLoginBtn?.classList.toggle("hidden", !passkeysSupported());
   els.signupForm.addEventListener("submit", signUp);
   els.pendingBack.addEventListener("click", () => setAuthTab("signin"));
   document.querySelectorAll("[data-auth-tab]").forEach(button => {
@@ -897,6 +905,87 @@ async function signIn(event) {
     return;
   }
   await hydrateSession(data.user);
+}
+
+/* ---- Face ID / Touch ID sign-in (passkeys) ---- */
+// Passkeys belong to one web address, so they work on the main address only.
+const PASSKEY_HOST = "app-pink-seven-62.vercel.app";
+
+function passkeysSupported() {
+  return Boolean(window.PublicKeyCredential) && window.isSecureContext && location.hostname === PASSKEY_HOST;
+}
+
+function passkeyCancelled(error) {
+  const text = `${error?.name || ""} ${error?.code || ""} ${error?.message || ""}`;
+  return /NotAllowed|ABORT|cancel|timed out/i.test(text);
+}
+
+function passkeyErrorMessage(error) {
+  const code = error?.code || error?.error_code || "";
+  if (code === "webauthn_credential_not_found") return t("Face ID is not set up for this account on this device yet. Sign in with your password, then open My profile → Face ID sign-in.");
+  if (code === "webauthn_credential_exists") return t("Face ID is already set up on this device.");
+  if (code === "passkey_disabled") return t("Face ID sign-in is not turned on yet. Please contact the administrator.");
+  if (code === "user_banned") return t("This account has been blocked. Please contact the administrator.");
+  if (code === "too_many_passkeys") return t("You have reached the maximum number of devices. Remove an old one first.");
+  if (code === "webauthn_challenge_expired") return t("That took too long. Please try again.");
+  return friendlyError(error);
+}
+
+async function signInWithFaceId() {
+  if (!passkeysSupported()) return;
+  const { data, error } = await supabase.auth.signInWithPasskey();
+  if (error) {
+    if (!passkeyCancelled(error)) showToast(passkeyErrorMessage(error));
+    return;
+  }
+  if (data?.user) await hydrateSession(data.user);
+}
+
+async function renderPasskeys() {
+  if (!els.passkeyPanel) return;
+  const supported = passkeysSupported();
+  els.passkeyAddBtn.classList.toggle("hidden", !supported);
+  els.passkeyNote.classList.toggle("hidden", supported);
+  if (!supported) {
+    els.passkeyNote.textContent = location.hostname === PASSKEY_HOST
+      ? t("This browser does not support Face ID sign-in.")
+      : `${t("Face ID sign-in works on the main address:")} https://${PASSKEY_HOST}`;
+    els.passkeyList.innerHTML = "";
+    return;
+  }
+  const { data, error } = await supabase.auth.passkey.list();
+  if (error) {
+    els.passkeyList.innerHTML = `<div class="hint">${escapeHtml(passkeyErrorMessage(error))}</div>`;
+    return;
+  }
+  const keys = Array.isArray(data) ? data : data?.passkeys || [];
+  els.passkeyList.innerHTML = keys.length ? keys.map(key => `<div class="editable-row"><div><strong>🔐 ${escapeHtml(key.friendly_name || t("Device"))}</strong><p class="hint">${t("Added")} ${escapeHtml(new Date(key.created_at).toLocaleDateString(currentLocale()))}${key.last_used_at ? ` · ${t("Last used")} ${escapeHtml(formatRelative(key.last_used_at))}` : ""}</p></div><div class="row-actions"><button class="btn warn small" type="button" data-remove-passkey="${escapeHtml(key.id)}">${t("Remove")}</button></div></div>`).join("")
+    : `<div class="hint">${t("Not set up on any device yet.")}</div>`;
+  els.passkeyList.querySelectorAll("[data-remove-passkey]").forEach(button => button.addEventListener("click", async () => {
+    if (!button.dataset.armed) {
+      button.dataset.armed = "1";
+      button.textContent = t("Click again to remove");
+      return;
+    }
+    const { error: removeError } = await supabase.auth.passkey.delete({ passkeyId: button.dataset.removePasskey });
+    if (removeError) showToast(passkeyErrorMessage(removeError));
+    else logActivity("passkey_removed", { title: "Face ID device" });
+    renderPasskeys();
+  }));
+}
+
+async function addPasskey() {
+  if (!passkeysSupported()) return;
+  els.passkeyAddBtn.disabled = true;
+  const { error } = await supabase.auth.registerPasskey();
+  els.passkeyAddBtn.disabled = false;
+  if (error) {
+    if (!passkeyCancelled(error)) showToast(passkeyErrorMessage(error));
+    return;
+  }
+  logActivity("passkey_added", { title: "Face ID device" });
+  showToast(t("Face ID is set up. Next time, tap “Sign in with Face ID”."));
+  renderPasskeys();
 }
 
 async function hydrateSession(user) {
@@ -3152,7 +3241,10 @@ function showView(name) {
     els[`${view}View`].classList.toggle("hidden", view !== name);
     els[`${view}Tab`].classList.toggle("active", view === name);
   }
-  if (name === "profile") renderProfile();
+  if (name === "profile") {
+    renderProfile();
+    renderPasskeys();
+  }
   if (name === "admin") renderAdmin();
   if (name === "training") renderTraining();
   if (name === "projects") renderProjects();
