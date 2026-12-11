@@ -269,6 +269,10 @@ const els = {
   thankYouList: $("thankYouList"),
   answersTable: $("answersTable"),
   toast: $("toast"),
+  installAppBtn: $("installAppBtn"),
+  installHelp: $("installHelp"),
+  installHelpText: $("installHelpText"),
+  installHelpClose: $("installHelpClose"),
   landingBrandName: $("landingBrandName"),
   landingBrandTagline: $("landingBrandTagline"),
   landingLoginHeadline: $("landingLoginHeadline"),
@@ -843,6 +847,7 @@ function bindEvents() {
   });
   bindDesigner();
   bindProtection();
+  setupInstallApp();
   document.querySelectorAll("[data-project-filter]").forEach(button => button.addEventListener("click", () => {
     state.projectFilter = button.dataset.projectFilter;
     renderProjects();
@@ -5106,6 +5111,56 @@ function protectionAlert(kind, method) {
   if (Date.now() - lastAlertAt < 3000) return;
   lastAlertAt = Date.now();
   logActivity(kind, { method, page: lastViewLogged });
+}
+
+/* ---- Install as an app (home-screen icon) ---- */
+let installPrompt = null;
+
+function isInstalledApp() {
+  return window.matchMedia?.("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+function isIos() {
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+
+function renderInstallButton() {
+  if (!els.installAppBtn) return;
+  els.installAppBtn.classList.toggle("hidden", isInstalledApp() || !(installPrompt || isIos()));
+}
+
+function setupInstallApp() {
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  }
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    installPrompt = event;
+    renderInstallButton();
+  });
+  window.addEventListener("appinstalled", () => {
+    installPrompt = null;
+    renderInstallButton();
+    showToast(t("NephroRounds was added to your home screen."));
+    logActivity("app_installed", { title: "home screen app" });
+  });
+  els.installAppBtn?.addEventListener("click", async () => {
+    if (installPrompt) {
+      const promptEvent = installPrompt;
+      installPrompt = null;
+      promptEvent.prompt();
+      try { await promptEvent.userChoice; } catch { /* dismissed */ }
+      renderInstallButton();
+      return;
+    }
+    els.installHelpText.textContent = isIos()
+      ? t("In Safari, tap the Share button (the square with an arrow), then choose “Add to Home Screen” and tap Add.")
+      : t("Open your browser menu (⋮), then choose “Install app” or “Add to Home screen”.");
+    els.installHelp.classList.remove("hidden");
+  });
+  els.installHelpClose?.addEventListener("click", () => els.installHelp.classList.add("hidden"));
+  els.installHelp?.addEventListener("click", event => { if (event.target === els.installHelp) els.installHelp.classList.add("hidden"); });
+  renderInstallButton();
 }
 
 function bindProtection() {
