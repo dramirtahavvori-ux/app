@@ -117,6 +117,7 @@ const els = {
   liveSlidesFull: $("liveSlidesFull"),
   liveSlidesStage: $("liveSlidesStage"),
   liveSlidesCanvas: $("liveSlidesCanvas"),
+  liveSlidesPptx: $("liveSlidesPptx"),
   liveSlidesNote: $("liveSlidesNote"),
   liveSlidesGate: $("liveSlidesGate"),
   videoAllowAll: $("videoAllowAll"),
@@ -1203,7 +1204,7 @@ function renderSchedule() {
       <time>${formatScheduleDate(item.date)}<br>${escapeHtml(formatTimeRange(item))}</time>
       ${notesToTasks(item.notes)}
       ${renderSlidesButton(item)}
-      ${isStaff() && isPdfSlides(item) ? `<button class="btn small" type="button" data-present-slides="${item.id}" style="margin-top: 6px;">${t("Present slides to everyone")}</button>` : ""}
+      ${isStaff() && (isPdfSlides(item) || isPptxSlides(item)) ? `<button class="btn small" type="button" data-present-slides="${item.id}" style="margin-top: 6px;">${t("Present slides to everyone")}</button>` : ""}
       ${renderRecordingButton(item)}
       ${sessionEnd(item) && sessionEnd(item).getTime() > Date.now() ? calendarButtons(item) : ""}
     </article>`).join("");
@@ -1225,6 +1226,49 @@ function isPdfSlides(item) {
   if (!src) return false;
   if (/pdf/i.test(item.slidesType || "")) return true;
   return /\.pdf$/i.test((item.slidesName || "").trim()) || /\.pdf$/i.test(src.split(/[?#]/)[0]);
+}
+
+function isPptxSlides(item) {
+  const src = slideSource(item);
+  if (!src) return false;
+  if (/presentationml/i.test(item.slidesType || "")) return true;
+  return /\.pptx$/i.test((item.slidesName || "").trim()) || /\.pptx$/i.test(src.split(/[?#]/)[0]);
+}
+
+// PowerPoint files are drawn in the browser, one slide at a time.
+let pptxModule = null;
+let loadedPptx = { url: "", buffer: null, viewer: null, width: 0, count: 0 };
+
+async function showPptxSlide(url, pageNumber, token) {
+  if (!pptxModule) pptxModule = await import("pptx-preview");
+  if (loadedPptx.url !== url) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Slides download failed (${response.status})`);
+    loadedPptx = { url, buffer: await response.arrayBuffer(), viewer: null, width: 0, count: 0 };
+  }
+  if (token !== slideRenderToken) return null;
+  const fullscreen = document.fullscreenElement === els.liveSlides;
+  const maxWidth = Math.max(280, els.liveSlidesStage.clientWidth);
+  const maxHeight = fullscreen ? Math.max(200, els.liveSlidesStage.clientHeight) : window.innerHeight * 0.75;
+  const width = Math.floor(Math.min(maxWidth, maxHeight * 16 / 9));
+  const height = Math.floor(width * 9 / 16);
+  const holder = els.liveSlidesPptx;
+  if (!loadedPptx.viewer || loadedPptx.width !== width) {
+    try { loadedPptx.viewer?.destroy(); } catch { /* already gone */ }
+    holder.innerHTML = "";
+    holder.style.width = `${width}px`;
+    holder.style.height = `${height}px`;
+    const viewer = pptxModule.init(holder, { width, height, mode: "slide" });
+    await viewer.load(loadedPptx.buffer.slice(0));
+    loadedPptx.viewer = viewer;
+    loadedPptx.width = width;
+    loadedPptx.count = viewer.slideCount;
+  }
+  if (token !== slideRenderToken) return null;
+  const page = Math.min(Math.max(1, pageNumber), loadedPptx.count || 1);
+  try { loadedPptx.viewer.removeCurrentSlide(); } catch { /* nothing shown yet */ }
+  loadedPptx.viewer.renderSingleSlide(page - 1);
+  return { page, count: loadedPptx.count };
 }
 
 let pdfjsLib = null;
@@ -1258,10 +1302,30 @@ async function renderLiveSlides() {
   els.liveSlidesTitle.textContent = item.topic;
   updateQuestionGate();
   const token = ++slideRenderToken;
+  if (isPptxSlides(item)) {
+    try {
+      const shown = await showPptxSlide(slideSource(item), live.page || 1, token);
+      if (!shown || token !== slideRenderToken) return;
+      els.liveSlidesCanvas.classList.add("hidden");
+      els.liveSlidesNote.classList.add("hidden");
+      els.liveSlidesPptx.classList.remove("hidden");
+      els.liveSlidesPage.textContent = `${t("Slide")} ${shown.page} / ${shown.count}`;
+      els.liveSlidesPrev.disabled = shown.page <= 1;
+      els.liveSlidesNext.disabled = shown.page >= shown.count;
+    } catch (error) {
+      console.warn(error);
+      if (token !== slideRenderToken) return;
+      els.liveSlidesPptx.classList.add("hidden");
+      els.liveSlidesNote.classList.remove("hidden");
+      els.liveSlidesNote.textContent = t("The slides could not be loaded. Check that the file was uploaded to the session.");
+    }
+    return;
+  }
+  els.liveSlidesPptx.classList.add("hidden");
   if (!isPdfSlides(item)) {
     els.liveSlidesCanvas.classList.add("hidden");
     els.liveSlidesNote.classList.remove("hidden");
-    els.liveSlidesNote.textContent = t("These slides are not a PDF. Upload the slides as a PDF to show them here, or use Share in the video.");
+    els.liveSlidesNote.textContent = t("Only PDF and PowerPoint (.pptx) slides can be shown here. For other files, use Share in the video.");
     els.liveSlidesPage.textContent = "";
     return;
   }
@@ -1321,7 +1385,8 @@ function presentSlides(scheduleId) {
 function moveSlide(delta) {
   const live = state.livePresentation;
   if (!live?.active) return;
-  const max = loadedPdf.doc?.numPages || 9999;
+  const item = state.schedule.find(entry => entry.id === live.schedule_id);
+  const max = (isPptxSlides(item) ? loadedPptx.count : loadedPdf.doc?.numPages) || 9999;
   const page = Math.min(Math.max(1, (live.page || 1) + delta), max);
   if (page !== live.page) updateLivePresentation({ page });
 }
