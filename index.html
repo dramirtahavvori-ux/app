@@ -2630,6 +2630,7 @@
 <input autocomplete="current-password" id="password" required="" type="password"/>
 </div>
 <button class="btn" data-i18n="Sign in" style="width: 100%; margin-top: 18px;" type="submit">Sign in</button>
+<button class="btn secondary hidden" id="passkeyLoginBtn" style="width: 100%; margin-top: 10px;" type="button">🔐 <span data-i18n="Sign in with Face ID">Sign in with Face ID</span></button>
 <button class="text-link" data-i18n="Forgot password?" id="forgotLink" type="button">Forgot password?</button>
 </form>
 <form class="hidden" id="forgotForm">
@@ -3026,6 +3027,13 @@
 <button class="btn" data-i18n="Save my profile" type="submit">Save my profile</button>
 </div>
 </form>
+</div>
+<div class="panel" id="passkeyPanel" style="margin-top: 14px;">
+<h3 data-i18n="Face ID sign-in" style="margin-top: 0;">Face ID sign-in</h3>
+<p class="hint" data-i18n="Sign in with Face ID, Touch ID or your fingerprint instead of typing your password. Set it up once on each phone or computer you use.">Sign in with Face ID, Touch ID or your fingerprint instead of typing your password. Set it up once on each phone or computer you use.</p>
+<div class="list" id="passkeyList" style="margin: 10px 0;"></div>
+<button class="btn" id="passkeyAddBtn" type="button">🔐 <span data-i18n="Set up Face ID on this device">Set up Face ID on this device</span></button>
+<p class="hint hidden" id="passkeyNote"></p>
 </div>
 </section>
 <section class="hidden" id="presenterView">
