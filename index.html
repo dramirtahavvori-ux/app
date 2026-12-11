@@ -1638,6 +1638,32 @@
       line-height: 1.4;
     }
 
+    .video-gate {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      background: rgba(11, 31, 30, .55);
+    }
+
+    .video-gate .question {
+      width: min(560px, 100%);
+      background: #ffffff;
+      color: #1d2b2a;
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, .35);
+    }
+
+    .video-frame-wrap.gated iframe {
+      filter: blur(22px) grayscale(.4);
+      pointer-events: none;
+    }
+
     .video-host-panel {
       margin-top: 10px;
       padding: 10px 12px;
@@ -2628,7 +2654,7 @@
 <p class="hint" data-i18n="Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.">Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.</p>
 <div class="list" id="videoParticipants"></div>
 </div>
-<div class="video-frame-wrap"><iframe allow="camera; microphone; fullscreen; speaker; display-capture; autoplay; clipboard-write" id="videoRoomFrame" title="Live video"></iframe></div>
+<div class="video-frame-wrap"><div class="video-gate hidden" id="videoQuestionGate"></div><iframe allow="camera; microphone; fullscreen; speaker; display-capture; autoplay; clipboard-write" id="videoRoomFrame" title="Live video"></iframe></div>
 </div>
 <div class="notification-panel" id="notificationPanel">
 <div>
