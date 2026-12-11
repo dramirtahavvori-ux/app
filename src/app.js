@@ -1387,7 +1387,23 @@ function renderPresentingMode() {
   els.presenterPreviewText.textContent = presenterMode.camera ? `${currentUser?.name || t("Presenter")} camera preview` : t("Camera preview off");
 }
 
+// Presenters write their own questions on the My presentation page, using the same form.
+function placeQuestionEditor() {
+  const section = document.getElementById("questionsAdmin");
+  const slot = document.getElementById("presenterQuestionsSlot");
+  if (!section || !slot) return;
+  if (currentUser?.role === "presenter" && section.parentElement !== slot) {
+    slot.append(section);
+    section.classList.remove("hidden", "admin-section");
+  }
+}
+
 function renderAdmin() {
+  if (currentUser?.role === "presenter") {
+    placeQuestionEditor();
+    renderQuestionsAdmin();
+    return;
+  }
   if (!currentUser || currentUser.role !== "admin") return;
   renderScheduleAdmin();
   renderPeopleAdmin();
@@ -1439,7 +1455,7 @@ function renderPeopleAdmin() {
 
 function renderQuestionsAdmin() {
   els.questionsAdminList.innerHTML = state.questions.length ? state.questions.map(question => `
-    <article class="editable-row"><div><strong>${escapeHtml(question.text)}</strong><p class="hint">${question.options.map(escapeHtml).join(", ")}${state.questionKeys?.[question.id] ? ` · ${t("Correct answer:")} ${escapeHtml(state.questionKeys[question.id])}` : ""}<br>${t(question.liveState === "open" ? "Live — answer now" : question.liveState === "closed" ? "Closed" : "Not opened yet")} · ${t("Answers")}: ${answersFor(question.id).length}</p></div><div class="row-actions">${question.liveState === "open" ? `<button class="btn warn small" type="button" data-admin-q-state="closed" data-q-id="${question.id}">${t("Close answers")}</button>` : `<button class="btn small" type="button" data-admin-q-state="open" data-q-id="${question.id}">${question.liveState === "closed" ? t("Reopen") : t("Open for everyone")}</button>`}<button class="btn secondary small" type="button" data-edit-question="${question.id}">${t("Edit")}</button><button class="btn warn small" type="button" data-remove-question="${question.id}">${t("Remove")}</button></div></article>`).join("") : `<div class="empty-state">${t("No questions yet.")}</div>`;
+    <article class="editable-row"><div><strong>${escapeHtml(question.text)}</strong><p class="hint">${question.options.map(escapeHtml).join(", ")}${state.questionKeys?.[question.id] ? ` · ${t("Correct answer:")} ${escapeHtml(state.questionKeys[question.id])}` : ""}<br>${t(question.liveState === "open" ? "Live — answer now" : question.liveState === "closed" ? "Closed" : "Not opened yet")} · ${t("Answers")}: ${answersFor(question.id).length}</p></div><div class="row-actions">${question.liveState === "open" ? `<button class="btn warn small" type="button" data-admin-q-state="closed" data-q-id="${question.id}">${t("Close answers")}</button>` : `<button class="btn small" type="button" data-admin-q-state="open" data-q-id="${question.id}">${question.liveState === "closed" ? t("Reopen") : t("Open for everyone")}</button>`}${canEditQuestion(question) ? `<button class="btn secondary small" type="button" data-edit-question="${question.id}">${t("Edit")}</button><button class="btn warn small" type="button" data-remove-question="${question.id}">${t("Remove")}</button>` : ""}</div></article>`).join("") : `<div class="empty-state">${t("No questions yet.")}</div>`;
   els.questionsAdminList.querySelectorAll("[data-edit-question]").forEach(button => button.addEventListener("click", () => editQuestion(button.dataset.editQuestion)));
   els.questionsAdminList.querySelectorAll("[data-remove-question]").forEach(button => button.addEventListener("click", () => deleteRow("questions", button.dataset.removeQuestion)));
   els.questionsAdminList.querySelectorAll("[data-admin-q-state]").forEach(button => button.addEventListener("click", () => setQuestionState(button.dataset.qId, button.dataset.adminQState)));
@@ -1718,16 +1734,22 @@ async function saveQuestion(event) {
     text: els.questionText.value.trim(),
     options: options.length ? options : ["Yes", "No"],
     active: true,
-    updated_by: currentUser.id,
-    created_by: currentUser.id
+    updated_by: currentUser.id
   };
-  if (!payload.id) payload.sort_order = state.questions.length + 1;
-  const { data, error } = await supabase.from("questions").upsert(payload).select("id").single();
+  if (!payload.id) {
+    payload.sort_order = state.questions.length + 1;
+    payload.created_by = currentUser.id;
+  }
+  const { id: existingId, ...fields } = payload;
+  const { data, error } = existingId
+    ? await supabase.from("questions").update(fields).eq("id", existingId).select("id").single()
+    : await supabase.from("questions").insert(fields).select("id").single();
   if (error) return showToast(friendlyError(error));
   const correct = els.questionCorrect?.value.trim() || "";
   if (correct && !payload.options.includes(correct)) showToast(t("The correct answer must match one of the options exactly."));
   if (data?.id && (correct || state.questionKeys?.[data.id])) {
-    await supabase.from("question_keys").upsert({ question_id: data.id, correct_option: payload.options.includes(correct) ? correct : "" });
+    const keyResult = await supabase.from("question_keys").upsert({ question_id: data.id, correct_option: payload.options.includes(correct) ? correct : "" });
+    if (keyResult.error) showToast(friendlyError(keyResult.error));
   }
   clearQuestionForm();
   await loadSharedData();
@@ -2310,8 +2332,13 @@ function normalizeQuestion(row) {
     liveState: row.live_state || (row.active === false ? "draft" : "open"),
     openedAt: row.opened_at || null,
     closedAt: row.closed_at || null,
+    createdBy: row.created_by || null,
     active: row.active !== false
   };
+}
+
+function canEditQuestion(question) {
+  return currentUser?.role === "admin" || (currentUser?.role === "presenter" && question.createdBy === currentUser.id);
 }
 
 function isStaff() {
