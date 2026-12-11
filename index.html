@@ -1664,11 +1664,68 @@
       pointer-events: none;
     }
 
+    .live-slides-stage {
+      position: relative;
+      margin-top: 10px;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #0b1f1e;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 220px;
+    }
+
+    .live-slides-stage canvas {
+      display: block;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .live-slides-stage.gated canvas {
+      filter: blur(22px) grayscale(.4);
+    }
+
+    .live-slides-note {
+      color: #ffffff;
+      padding: 24px;
+      text-align: center;
+    }
+
+    .live-slides:fullscreen {
+      background: #0b1f1e;
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+    }
+
+    .live-slides:fullscreen .live-slides-stage {
+      flex: 1;
+    }
+
+    .live-slides:fullscreen h3,
+    .live-slides:fullscreen .hint {
+      color: #ffffff;
+    }
+
     .video-host-panel {
       margin-top: 10px;
       padding: 10px 12px;
       border-radius: 10px;
       background: rgba(15, 118, 110, .06);
+    }
+
+    .host-group-title {
+      margin: 12px 0 4px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .host-hand {
+      background: #fff6e0;
+      border-radius: 8px;
+      padding: 6px 8px;
+      margin-bottom: 4px;
     }
 
     .video-person {
@@ -2637,10 +2694,30 @@
 <a class="btn" data-i18n="Join video" href="#" id="meetingLink" rel="noreferrer" target="_blank">Join video</a>
 </div>
 </div>
+<div class="panel live-slides hidden" id="liveSlides">
+<div class="split-title">
+<div>
+<h3 id="liveSlidesTitle" style="margin: 0;">Live slides</h3>
+<p class="hint" id="liveSlidesPage" style="margin: 2px 0 0;"></p>
+</div>
+<div class="row-actions">
+<button class="btn secondary small hidden" data-i18n="Previous" id="liveSlidesPrev" type="button">Previous</button>
+<button class="btn small hidden" data-i18n="Next" id="liveSlidesNext" type="button">Next</button>
+<button class="btn warn small hidden" data-i18n="Stop presenting" id="liveSlidesStop" type="button">Stop presenting</button>
+<button class="btn secondary small" data-i18n="Full screen" id="liveSlidesFull" type="button">Full screen</button>
+</div>
+</div>
+<div class="live-slides-stage" id="liveSlidesStage">
+<canvas id="liveSlidesCanvas"></canvas>
+<div class="hint live-slides-note hidden" id="liveSlidesNote"></div>
+<div class="video-gate hidden" id="liveSlidesGate"></div>
+</div>
+</div>
 <div class="panel video-room hidden" id="videoRoom">
 <div class="split-title">
 <h3 data-i18n="Live video" style="margin: 0;">Live video</h3>
 <div class="row-actions">
+<button class="btn secondary small hidden" id="videoRaiseHand" type="button">✋ <span data-i18n="Raise hand">Raise hand</span></button>
 <a class="btn secondary small" data-i18n="Open in new tab" href="#" id="videoRoomPopout" rel="noreferrer" target="_blank">Open in new tab</a>
 <button class="btn warn small" data-i18n="Leave video" id="videoRoomLeave" type="button">Leave video</button>
 </div>
@@ -2648,8 +2725,10 @@
 <div class="video-host-panel hidden" id="videoHostPanel">
 <div class="account-row">
 <strong data-i18n="Host controls">Host controls</strong>
-<button class="btn secondary small" data-i18n="Allow everyone to talk" id="videoAllowAll" type="button">Allow everyone to talk</button>
-<button class="btn warn small" data-i18n="Mute everyone" id="videoMuteAll" type="button">Mute everyone</button>
+<span class="pill" id="videoSummary"></span>
+<span class="designer-spacer" style="flex: 1;"></span>
+<button class="btn warn small" id="videoMuteAll" type="button">🔇 <span data-i18n="Mute everyone">Mute everyone</span></button>
+<button class="btn secondary small" id="videoAllowAll" type="button">🎤 <span data-i18n="Allow everyone to talk">Allow everyone to talk</span></button>
 </div>
 <p class="hint" data-i18n="Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.">Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.</p>
 <div class="list" id="videoParticipants"></div>
