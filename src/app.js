@@ -125,6 +125,9 @@ const els = {
   videoParticipants: $("videoParticipants"),
   videoSummary: $("videoSummary"),
   videoRaiseHand: $("videoRaiseHand"),
+  videoRecord: $("videoRecord"),
+  videoRecStatus: $("videoRecStatus"),
+  videoRecBadge: $("videoRecBadge"),
   copyMeetingLink: $("copyMeetingLink"),
   reportHeading: $("reportHeading"),
   reportSubheading: $("reportSubheading"),
@@ -690,6 +693,12 @@ function bindEvents() {
   });
   document.addEventListener("fullscreenchange", () => setTimeout(renderLiveSlides, 100));
   els.videoMuteAll?.addEventListener("click", () => setEveryoneCanTalk(false));
+  els.videoRecord?.addEventListener("click", () => (recorder.media ? stopRecording() : startRecording()));
+  window.addEventListener("beforeunload", event => {
+    if (!recorder.media) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   els.videoRaiseHand?.addEventListener("click", async () => {
     const mine = state.handRaises.find(request => request.user_id === currentUser?.id && request.status === "pending");
     if (mine) return showToast(t("Your hand is raised. A host will let you speak."));
@@ -2700,6 +2709,11 @@ async function openVideoRoom(url) {
       });
       dailyCall.on("left-meeting", () => closeVideoRoom());
       ["joined-meeting", "participant-joined", "participant-updated", "participant-left"].forEach(name => dailyCall.on(name, renderVideoParticipants));
+      dailyCall.on("participant-updated", syncRecordingMic);
+      dailyCall.on("participant-joined", () => announceRecording());
+      dailyCall.on("app-message", event => {
+        if (event?.data?.nr === "recording") showRecordingBadge(Boolean(event.data.on));
+      });
       let token = null;
       try {
         const roomName = new URL(url).pathname.replace(/^\/+|\/+$/g, "");
@@ -2836,11 +2850,159 @@ async function closeDailyCall() {
 }
 
 function closeVideoRoom() {
+  if (recorder.media) stopRecording();
+  showRecordingBadge(false);
   closeDailyCall();
   els.videoHostPanel?.classList.add("hidden");
   els.videoRoomFrame.src = "about:blank";
   els.videoRoomFrame.classList.remove("hidden");
   els.videoRoom.classList.add("hidden");
+}
+
+/* ---- Session recording (saved on the host's own computer) ---- */
+const recorder = { media: null, chunks: [], streams: [], audio: null, micGain: null, startedAt: 0, timer: null, ext: "webm", type: "" };
+let recBadgeTimer = null;
+
+function pickRecordingType() {
+  const options = [
+    ["video/mp4;codecs=avc1,mp4a.40.2", "mp4"],
+    ["video/mp4;codecs=avc1,opus", "mp4"],
+    ["video/mp4", "mp4"],
+    ["video/webm;codecs=vp9,opus", "webm"],
+    ["video/webm;codecs=vp8,opus", "webm"],
+    ["video/webm", "webm"]
+  ];
+  return options.find(([type]) => window.MediaRecorder?.isTypeSupported?.(type)) || ["", "webm"];
+}
+
+function formatClock(ms) {
+  const total = Math.floor(ms / 1000);
+  const parts = [Math.floor(total / 3600), Math.floor(total / 60) % 60, total % 60];
+  return parts.map(part => String(part).padStart(2, "0")).join(":");
+}
+
+async function startRecording() {
+  if (recorder.media) return;
+  if (!navigator.mediaDevices?.getDisplayMedia || !window.MediaRecorder) {
+    showToast(t("Recording needs Chrome or Edge on a computer."));
+    return;
+  }
+  let screen;
+  try {
+    screen = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 15, displaySurface: "browser" },
+      audio: { suppressLocalAudioPlayback: false },
+      preferCurrentTab: true,
+      selfBrowserSurface: "include",
+      surfaceSwitching: "exclude",
+      systemAudio: "include"
+    });
+  } catch {
+    showToast(t("Recording was not started."));
+    return;
+  }
+  const streams = [screen];
+  const audio = new AudioContext();
+  const mix = audio.createMediaStreamDestination();
+  const tabAudio = screen.getAudioTracks().length > 0;
+  if (tabAudio) audio.createMediaStreamSource(screen).connect(mix);
+  let micGain = null;
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    streams.push(mic);
+    micGain = audio.createGain();
+    audio.createMediaStreamSource(mic).connect(micGain).connect(mix);
+  } catch { /* no microphone: other people are still recorded */ }
+  const tracks = [...screen.getVideoTracks()];
+  if (tabAudio || micGain) tracks.push(...mix.stream.getAudioTracks());
+  const [type, ext] = pickRecordingType();
+  let media;
+  try {
+    media = new MediaRecorder(new MediaStream(tracks), { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 1200000, audioBitsPerSecond: 96000 });
+  } catch (error) {
+    streams.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+    audio.close().catch(() => {});
+    showToast(friendlyError(error));
+    return;
+  }
+  Object.assign(recorder, { media, chunks: [], streams, audio, micGain, startedAt: Date.now(), ext, type: media.mimeType || type || "video/webm" });
+  media.ondataavailable = event => { if (event.data?.size) recorder.chunks.push(event.data); };
+  media.onstop = saveRecording;
+  screen.getVideoTracks()[0]?.addEventListener("ended", () => stopRecording());
+  media.start(2000);
+  syncRecordingMic();
+  recorder.timer = window.setInterval(() => {
+    renderRecordingStatus();
+    if ((Date.now() - recorder.startedAt) % 15000 < 1000) announceRecording();
+  }, 1000);
+  renderRecordingStatus();
+  announceRecording();
+  showRecordingBadge(true);
+  logActivity("recording_start", { title: "session recording" });
+  if (!tabAudio) showToast(t("The tab sound was not shared, so other people's voices will be missing. Stop and start again, and tick “Share tab audio”."));
+}
+
+function stopRecording() {
+  const media = recorder.media;
+  if (!media) return;
+  window.clearInterval(recorder.timer);
+  recorder.timer = null;
+  if (media.state !== "inactive") media.stop();
+  else saveRecording();
+}
+
+function saveRecording() {
+  const { chunks, streams, audio, ext, type, startedAt } = recorder;
+  if (!recorder.media) return;
+  recorder.media = null;
+  streams.forEach(stream => stream.getTracks().forEach(track => track.stop()));
+  audio?.close().catch(() => {});
+  Object.assign(recorder, { chunks: [], streams: [], audio: null, micGain: null });
+  announceRecording(false);
+  showRecordingBadge(false);
+  renderRecordingStatus();
+  if (!chunks.length) return;
+  const blob = new Blob(chunks, { type: type.split(";")[0] || "video/webm" });
+  const stamp = new Intl.DateTimeFormat("en-CA", { timeZone: sessionTimeZone(), year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(startedAt)).replace(/[^0-9]+/g, "-");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = `NephroRounds-recording-${stamp}.${ext}`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(link.href), 120000);
+  logActivity("recording_saved", { title: `${Math.round(blob.size / 1048576)} MB, ${formatClock(Date.now() - startedAt)}` });
+  showToast(t("Recording saved to your Downloads folder. To share it, open Admin console → Schedule → Edit, then add a recording link or upload the file."));
+}
+
+function renderRecordingStatus() {
+  if (!els.videoRecord) return;
+  const on = Boolean(recorder.media);
+  els.videoRecord.classList.toggle("recording", on);
+  els.videoRecord.lastElementChild.textContent = on ? t("Stop and save") : t("Record session");
+  els.videoRecord.firstChild.textContent = on ? "⏹ " : "⏺ ";
+  els.videoRecStatus.textContent = on
+    ? `● ${t("Recording")} ${formatClock(Date.now() - recorder.startedAt)}`
+    : t("Saves a video file to your computer. Keep this tab open and visible while recording.");
+}
+
+// Follow the host's own mute button in the video.
+function syncRecordingMic() {
+  if (!recorder.micGain || !dailyCall) return;
+  try { recorder.micGain.gain.value = dailyCall.participants().local?.audio ? 1 : 0; } catch { /* call ended */ }
+}
+
+// Tell everyone in the video that the session is being recorded.
+function announceRecording(on = Boolean(recorder.media)) {
+  if (!dailyCall) return;
+  try { dailyCall.sendAppMessage({ nr: "recording", on }, "*"); } catch { /* not joined yet */ }
+}
+
+function showRecordingBadge(on) {
+  if (!els.videoRecBadge) return;
+  els.videoRecBadge.classList.toggle("hidden", !on);
+  window.clearTimeout(recBadgeTimer);
+  if (on && !recorder.media) recBadgeTimer = window.setTimeout(() => els.videoRecBadge.classList.add("hidden"), 40000);
 }
 
 function getMeetingStartDate() {
