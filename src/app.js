@@ -194,6 +194,12 @@ const els = {
   userFullName: $("userFullName"),
   userUsername: $("userUsername"),
   userPassword: $("userPassword"),
+  userAccountActions: $("userAccountActions"),
+  userNewPassword: $("userNewPassword"),
+  userSetPasswordBtn: $("userSetPasswordBtn"),
+  userResetLinkBtn: $("userResetLinkBtn"),
+  userBlockBtn: $("userBlockBtn"),
+  userDeleteBtn: $("userDeleteBtn"),
   userEmail: $("userEmail"),
   userRole: $("userRole"),
   userDiscipline: $("userDiscipline"),
@@ -632,6 +638,10 @@ function bindEvents() {
   els.questionForm.addEventListener("submit", saveQuestion);
   els.cancelQuestionEdit.addEventListener("click", clearQuestionForm);
   els.userForm.addEventListener("submit", saveProfileFromAdmin);
+  els.userSetPasswordBtn?.addEventListener("click", setPasswordForUser);
+  els.userResetLinkBtn?.addEventListener("click", sendResetLinkForUser);
+  els.userBlockBtn?.addEventListener("click", () => toggleBlockUser(els.userId.value));
+  els.userDeleteBtn?.addEventListener("click", deleteEditedUser);
   els.cancelUserEdit.addEventListener("click", clearUserForm);
   els.profileForm.addEventListener("submit", saveMyProfile);
   els.appearanceForm.addEventListener("submit", saveAppearance);
@@ -1319,7 +1329,7 @@ function renderUsersAdmin() {
   els.pendingCount.textContent = String(pending.length);
   els.pendingUsersList.innerHTML = pending.length ? pending.map(user => `
     <article class="editable-row"><div class="person-card" style="border: 0; padding: 0; background: transparent;">${renderAvatar(user)}<div><strong>${escapeHtml(user.name)}</strong><p class="hint">Username: ${escapeHtml(user.username)}<br>Email: ${escapeHtml(user.email || "No email")}<br>${escapeHtml(user.discipline || "")}${user.university ? ` | ${escapeHtml(user.university)}` : ""}</p></div></div><div class="row-actions">
-      <select data-approve-role="${user.id}" aria-label="${t("Access level")}"><option value="user">${t("Clinician / attendee")}</option><option value="presenter">${t("Presenter / speaker")}</option><option value="admin">${t("Admin / panelist")}</option></select>
+      <select data-approve-role="${user.id}" aria-label="${t("Access level")}"><option value="user">${t("Clinician / attendee")}</option><option value="presenter">${t("Presenter / speaker")}</option>${currentUser?.isOwner ? `<option value="admin">${t("Admin / panelist")}</option>` : ""}</select>
       <button class="btn small" type="button" data-approve-user="${user.id}">${t("Approve")}</button>
       <button class="btn warn small" type="button" data-reject-user="${user.id}">${t("Reject")}</button>
     </div></article>`).join("") : `<div class="empty-state">${t("No one is waiting for approval.")}</div>`;
@@ -1331,8 +1341,75 @@ function renderUsersAdmin() {
 
   const others = state.users.filter(user => user.status !== "pending");
   els.usersAdminList.innerHTML = others.length ? others.map(user => `
-    <article class="editable-row"><div class="person-card" style="border: 0; padding: 0; background: transparent;">${renderAvatar(user)}<div><strong>${escapeHtml(user.name)}</strong><p class="hint">Username: ${escapeHtml(user.username)}<br>Email: ${escapeHtml(user.email || "No email")}<br>Access: ${escapeHtml(getRoleLabel(user.role))}${user.status === "rejected" ? " (blocked)" : ""}<br>${escapeHtml(user.discipline || "")}${user.university ? ` | ${escapeHtml(user.university)}` : ""}</p></div></div><div class="row-actions"><button class="btn secondary small" type="button" data-edit-user="${user.id}">${t("Edit profile")}</button></div></article>`).join("") : `<div class="empty-state">${t("No users yet.")}</div>`;
+    <article class="editable-row"><div class="person-card" style="border: 0; padding: 0; background: transparent;">${renderAvatar(user)}<div><strong>${escapeHtml(user.name)}</strong><p class="hint">Username: ${escapeHtml(user.username)}<br>Email: ${escapeHtml(user.email || "No email")}<br>Access: ${escapeHtml(getRoleLabel(user.role))}${user.isOwner ? ` · ${t("Owner")}` : ""}${user.status === "rejected" ? ` <span class="tag">${t("Blocked")}</span>` : ""}<br>${escapeHtml(user.discipline || "")}${user.university ? ` | ${escapeHtml(user.university)}` : ""}</p></div></div><div class="row-actions">${canManageUser(user)
+      ? `<button class="btn secondary small" type="button" data-edit-user="${user.id}">${t("Edit / password")}</button><button class="btn ${user.status === "rejected" ? "secondary" : "warn"} small" type="button" data-block-user="${user.id}">${user.status === "rejected" ? t("Unblock") : t("Block")}</button>`
+      : user.id === currentUser?.id ? `<span class="hint">${t("This is you")}</span>` : `<span class="hint">${t("Only the owner can change admins")}</span>`}</div></article>`).join("") : `<div class="empty-state">${t("No users yet.")}</div>`;
   els.usersAdminList.querySelectorAll("[data-edit-user]").forEach(button => button.addEventListener("click", () => editUser(button.dataset.editUser)));
+  els.usersAdminList.querySelectorAll("[data-block-user]").forEach(button => button.addEventListener("click", () => toggleBlockUser(button.dataset.blockUser)));
+}
+
+// Owner manages everyone; other admins manage only attendees and presenters.
+function canManageUser(user) {
+  if (!user || !currentUser || user.id === currentUser.id) return false;
+  if (currentUser.isOwner) return true;
+  return currentUser.role === "admin" && user.role !== "admin" && !user.isOwner;
+}
+
+async function toggleBlockUser(id) {
+  const user = state.users.find(entry => entry.id === id);
+  if (!canManageUser(user)) return showToast(t("You do not have permission to do that."));
+  const status = user.status === "rejected" ? "approved" : "rejected";
+  const { data, error } = await supabase.from("profiles").update({ status }).eq("id", id).select("id");
+  if (error || !data?.length) return showToast(error ? friendlyError(error) : t("You do not have permission to do that."));
+  if (els.userId.value === id) els.userStatus.value = status;
+  await loadSharedData();
+  renderAll();
+  showToast(status === "rejected" ? t("Account blocked. This person can no longer sign in.") : t("Account unblocked."));
+}
+
+async function setPasswordForUser() {
+  const id = els.userId.value;
+  const password = els.userNewPassword.value;
+  if (!id) return;
+  if (password.length < 8) return showToast(t("The new password must be at least 8 characters."));
+  const { error } = await supabase.rpc("admin_set_password", { target: id, new_password: password });
+  if (error) return showToast(friendlyError(error));
+  els.userNewPassword.value = "";
+  showToast(t("New password saved. Give it to the person privately; they can change it later."));
+}
+
+async function sendResetLinkForUser() {
+  const user = state.users.find(entry => entry.id === els.userId.value);
+  if (!user?.email) return showToast(t("This person has no email address."));
+  const { error } = await supabase.auth.resetPasswordForEmail(user.email, { redirectTo: `${window.location.origin}/` });
+  if (error) return showToast(friendlyError(error));
+  showToast(`${t("Password reset link sent to")} ${user.email}`);
+}
+
+let deleteArmedFor = "";
+async function deleteEditedUser() {
+  const id = els.userId.value;
+  const user = state.users.find(entry => entry.id === id);
+  if (!canManageUser(user)) return showToast(t("You do not have permission to do that."));
+  if (deleteArmedFor !== id) {
+    deleteArmedFor = id;
+    els.userDeleteBtn.textContent = t("Click again to delete for good");
+    setTimeout(() => {
+      if (deleteArmedFor === id) {
+        deleteArmedFor = "";
+        els.userDeleteBtn.textContent = t("Delete account");
+      }
+    }, 6000);
+    return;
+  }
+  deleteArmedFor = "";
+  els.userDeleteBtn.textContent = t("Delete account");
+  const { error } = await supabase.rpc("admin_delete_user", { target: id });
+  if (error) return showToast(friendlyError(error));
+  clearUserForm();
+  await loadSharedData();
+  renderAll();
+  showToast(`${t("Account deleted:")} ${user.name}`);
 }
 
 async function setUserAccess(id, status, role) {
@@ -1538,8 +1615,14 @@ async function saveProfileFromAdmin(event) {
     bio: els.userBio.value.trim(),
     photo_url: els.userPhotoData.value || ""
   };
-  const { error } = await supabase.from("profiles").update(payload).eq("id", payload.id);
-  if (error) return showToast(error.message);
+  if (payload.id !== currentUser?.id) {
+    const target = state.users.find(entry => entry.id === payload.id);
+    if (!canManageUser(target)) return showToast(t("Only the owner can change admins"));
+    if (payload.role === "admin" && !currentUser?.isOwner) return showToast(t("Only the owner can make someone an admin."));
+  }
+  const { data, error } = await supabase.from("profiles").update(payload).eq("id", payload.id).select("id");
+  if (error) return showToast(friendlyError(error));
+  if (!data?.length) return showToast(t("You do not have permission to do that."));
   clearUserForm();
   await loadSharedData();
   renderAll();
@@ -1771,6 +1854,14 @@ function editUser(id) {
   els.userFullName.value = user.name || "";
   els.userUsername.value = user.username || "";
   els.userPassword.value = "";
+  const manageable = canManageUser(user);
+  els.userAccountActions?.classList.toggle("hidden", !manageable);
+  if (els.userNewPassword) els.userNewPassword.value = "";
+  if (els.userBlockBtn) els.userBlockBtn.textContent = user.status === "rejected" ? t("Unblock account") : t("Block account");
+  deleteArmedFor = "";
+  if (els.userDeleteBtn) els.userDeleteBtn.textContent = t("Delete account");
+  const adminOption = els.userRole.querySelector('option[value="admin"]');
+  if (adminOption) adminOption.disabled = !currentUser?.isOwner && user.role !== "admin";
   els.userEmail.value = user.email || "";
   els.userRole.value = user.role || "user";
   els.userStatus.value = user.status || "approved";
