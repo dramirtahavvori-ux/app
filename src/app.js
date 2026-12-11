@@ -107,6 +107,10 @@ const els = {
   videoRoomFrame: $("videoRoomFrame"),
   videoRoomPopout: $("videoRoomPopout"),
   videoRoomLeave: $("videoRoomLeave"),
+  videoHostPanel: $("videoHostPanel"),
+  videoAllowAll: $("videoAllowAll"),
+  videoMuteAll: $("videoMuteAll"),
+  videoParticipants: $("videoParticipants"),
   copyMeetingLink: $("copyMeetingLink"),
   reportHeading: $("reportHeading"),
   reportSubheading: $("reportSubheading"),
@@ -651,6 +655,8 @@ function bindEvents() {
     openVideoRoom(url);
   });
   els.videoRoomLeave?.addEventListener("click", closeVideoRoom);
+  els.videoAllowAll?.addEventListener("click", () => setEveryoneCanTalk(true));
+  els.videoMuteAll?.addEventListener("click", () => setEveryoneCanTalk(false));
   els.userResetLinkBtn?.addEventListener("click", sendResetLinkForUser);
   els.userBlockBtn?.addEventListener("click", () => toggleBlockUser(els.userId.value));
   els.userDeleteBtn?.addEventListener("click", deleteEditedUser);
@@ -1856,6 +1862,7 @@ async function raiseHand() {
 async function updateHandRaise(id, status) {
   const { error } = await supabase.from("hand_raises").update({ status, decided_at: new Date().toISOString() }).eq("id", id);
   if (error) return showToast(error.message);
+  if (status === "approved") grantVideoToUser(state.handRaises.find(request => request.id === id)?.user_id);
 }
 
 async function toggleMediaPermission(userId, control) {
@@ -2398,7 +2405,16 @@ async function openVideoRoom(url) {
         userName: currentUser?.name || ""
       });
       dailyCall.on("left-meeting", () => closeVideoRoom());
-      await dailyCall.join({ url, userName: currentUser?.name || "" });
+      ["joined-meeting", "participant-joined", "participant-updated", "participant-left"].forEach(name => dailyCall.on(name, renderVideoParticipants));
+      let token = null;
+      try {
+        const roomName = new URL(url).pathname.replace(/^\/+|\/+$/g, "");
+        const result = await supabase.rpc("daily_meeting_token", { room: roomName });
+        if (!result.error && result.data) token = result.data;
+      } catch { /* join without a token */ }
+      await dailyCall.join(token ? { url, token } : { url, userName: currentUser?.name || "" });
+      els.videoHostPanel?.classList.toggle("hidden", !(token && isStaff()));
+      renderVideoParticipants();
       return;
     } catch (error) {
       console.warn("Daily library failed, falling back to the plain room page", error);
@@ -2407,6 +2423,73 @@ async function openVideoRoom(url) {
   }
   els.videoRoomFrame.classList.remove("hidden");
   els.videoRoomFrame.src = url;
+}
+
+const ALL_MEDIA = ["audio", "video"];
+
+function canSendMedia(participant) {
+  const send = participant?.permissions?.canSend;
+  if (send === true) return true;
+  if (!send) return false;
+  return send.has ? send.has("audio") || send.has("video") : Array.isArray(send) && send.length > 0;
+}
+
+function renderVideoParticipants() {
+  if (!dailyCall || !els.videoParticipants || els.videoHostPanel?.classList.contains("hidden")) return;
+  let people = [];
+  try { people = Object.values(dailyCall.participants()).filter(person => !person.local && !person.owner); } catch { return; }
+  els.videoParticipants.innerHTML = people.length ? people.map(person => {
+    const allowed = canSendMedia(person);
+    const micOn = person.tracks?.audio?.state === "playable";
+    const camOn = person.tracks?.video?.state === "playable";
+    return `<div class="video-person"><span><strong>${escapeHtml(person.user_name || t("Participant"))}</strong> <span class="hint">${micOn ? "🎤" : "🔇"} ${camOn ? "📷" : ""}</span></span>
+      ${allowed
+        ? `<button class="btn warn small" type="button" data-video-revoke="${person.session_id}">${t("Stop voice and video")}</button>`
+        : `<button class="btn small" type="button" data-video-allow="${person.session_id}">${t("Allow voice and video")}</button>`}</div>`;
+  }).join("") : `<div class="hint">${t("No attendees in the video yet.")}</div>`;
+  els.videoParticipants.querySelectorAll("[data-video-allow]").forEach(button => button.addEventListener("click", () => setParticipantMedia(button.dataset.videoAllow, true)));
+  els.videoParticipants.querySelectorAll("[data-video-revoke]").forEach(button => button.addEventListener("click", () => setParticipantMedia(button.dataset.videoRevoke, false)));
+}
+
+function setParticipantMedia(sessionId, allow) {
+  if (!dailyCall) return;
+  try {
+    dailyCall.updateParticipant(sessionId, { updatePermissions: { canSend: allow ? ALL_MEDIA : false } });
+  } catch (error) {
+    showToast(friendlyError(error));
+  }
+  setTimeout(renderVideoParticipants, 800);
+}
+
+async function setEveryoneCanTalk(allow) {
+  if (dailyCall) {
+    try {
+      const updates = {};
+      Object.values(dailyCall.participants()).forEach(person => {
+        if (!person.local && !person.owner) updates[person.session_id] = { updatePermissions: { canSend: allow ? ALL_MEDIA : false } };
+      });
+      if (Object.keys(updates).length) dailyCall.updateParticipants(updates);
+    } catch (error) {
+      showToast(friendlyError(error));
+    }
+  }
+  // Admins also remember the choice for people who join later.
+  if (currentUser?.role === "admin") {
+    const access = state.settings.access || {};
+    state.settings.access = { ...access, video: { ...(access.video || {}), everyoneCanTalk: allow } };
+    await saveSettings();
+  }
+  showToast(allow ? t("Everyone can now use their microphone and camera.") : t("Everyone is muted. Allow people one by one."));
+  setTimeout(renderVideoParticipants, 800);
+}
+
+// Approving a raised hand also lets that person talk in the video.
+function grantVideoToUser(userId) {
+  if (!dailyCall || !userId) return;
+  try {
+    const person = Object.values(dailyCall.participants()).find(entry => entry.user_id === userId);
+    if (person) setParticipantMedia(person.session_id, true);
+  } catch { /* not in the video */ }
 }
 
 async function closeDailyCall() {
@@ -2419,6 +2502,7 @@ async function closeDailyCall() {
 
 function closeVideoRoom() {
   closeDailyCall();
+  els.videoHostPanel?.classList.add("hidden");
   els.videoRoomFrame.src = "about:blank";
   els.videoRoomFrame.classList.remove("hidden");
   els.videoRoom.classList.add("hidden");

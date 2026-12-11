@@ -618,7 +618,16 @@ export const DICT = {
     "Type exactly one of the options": "Escriba exactamente una de las opciones",
     "Live video": "Video en vivo",
     "Leave video": "Salir del video",
-    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "Un enlace de sala de Daily (sunombre.daily.co/sala) se abre dentro de esta aplicación, sin necesidad de Zoom. Los enlaces de Zoom, Teams y Meet se abren en su propia aplicación."
+    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "Un enlace de sala de Daily (sunombre.daily.co/sala) se abre dentro de esta aplicación, sin necesidad de Zoom. Los enlaces de Zoom, Teams y Meet se abren en su propia aplicación.",
+    "Host controls": "Controles del anfitrión",
+    "Allow everyone to talk": "Permitir hablar a todos",
+    "Mute everyone": "Silenciar a todos",
+    "Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.": "Los asistentes entran con micrófono y cámara apagados. Permita a quienes quiera escuchar o apruebe una mano levantada. Para mostrar diapositivas, use Compartir en el video.",
+    "Stop voice and video": "Quitar voz y video",
+    "Allow voice and video": "Permitir voz y video",
+    "No attendees in the video yet.": "Aún no hay asistentes en el video.",
+    "Everyone can now use their microphone and camera.": "Ahora todos pueden usar micrófono y cámara.",
+    "Everyone is muted. Allow people one by one.": "Todos silenciados. Permita a las personas una por una."
   },
   "fr": {
     "Email reminders: On": "Rappels par e-mail : activés",
@@ -1229,7 +1238,16 @@ export const DICT = {
     "Type exactly one of the options": "Saisissez exactement l'une des options",
     "Live video": "Vidéo en direct",
     "Leave video": "Quitter la vidéo",
-    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "Un lien de salle Daily (votrenom.daily.co/salle) s'ouvre dans cette application, sans Zoom. Les liens Zoom, Teams et Meet s'ouvrent dans leur propre application."
+    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "Un lien de salle Daily (votrenom.daily.co/salle) s'ouvre dans cette application, sans Zoom. Les liens Zoom, Teams et Meet s'ouvrent dans leur propre application.",
+    "Host controls": "Contrôles de l'hôte",
+    "Allow everyone to talk": "Autoriser tout le monde à parler",
+    "Mute everyone": "Couper le micro de tous",
+    "Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.": "Les participants arrivent micro et caméra coupés. Autorisez les personnes que vous voulez entendre ou acceptez une main levée. Pour montrer des diapositives, utilisez Partager dans la vidéo.",
+    "Stop voice and video": "Retirer voix et vidéo",
+    "Allow voice and video": "Autoriser voix et vidéo",
+    "No attendees in the video yet.": "Pas encore de participants dans la vidéo.",
+    "Everyone can now use their microphone and camera.": "Tout le monde peut maintenant utiliser micro et caméra.",
+    "Everyone is muted. Allow people one by one.": "Tout le monde est coupé. Autorisez les personnes une par une."
   },
   "fa": {
     "Email reminders: On": "یادآوری ایمیلی: روشن",
@@ -1840,7 +1858,16 @@ export const DICT = {
     "Type exactly one of the options": "دقیقاً یکی از گزینه‌ها را بنویسید",
     "Live video": "ویدئوی زنده",
     "Leave video": "خروج از ویدئو",
-    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "لینک اتاق Daily (مثل yourname.daily.co/room) داخل خود همین اپ باز می‌شود و کسی به Zoom نیاز ندارد. لینک‌های Zoom، Teams و Meet در برنامهٔ خودشان باز می‌شوند."
+    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "لینک اتاق Daily (مثل yourname.daily.co/room) داخل خود همین اپ باز می‌شود و کسی به Zoom نیاز ندارد. لینک‌های Zoom، Teams و Meet در برنامهٔ خودشان باز می‌شوند.",
+    "Host controls": "کنترل میزبان",
+    "Allow everyone to talk": "اجازهٔ صحبت به همه",
+    "Mute everyone": "بی‌صدا کردن همه",
+    "Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.": "شرکت‌کننده‌ها با میکروفون و دوربین خاموش وارد می‌شوند. به هر کس بخواهید اجازهٔ صحبت بدهید یا دست بالا بردنش را تأیید کنید. برای نمایش اسلاید، در ویدئو دکمهٔ Share را بزنید.",
+    "Stop voice and video": "قطع صدا و تصویر",
+    "Allow voice and video": "اجازهٔ صدا و تصویر",
+    "No attendees in the video yet.": "هنوز شرکت‌کننده‌ای وارد ویدئو نشده.",
+    "Everyone can now use their microphone and camera.": "حالا همه می‌توانند از میکروفون و دوربین استفاده کنند.",
+    "Everyone is muted. Allow people one by one.": "همه بی‌صدا شدند. به هر نفر جداگانه اجازه بدهید."
   },
   "tr": {
     "Email reminders: On": "E-posta hatırlatmaları: Açık",
@@ -2451,6 +2478,15 @@ export const DICT = {
     "Type exactly one of the options": "Seçeneklerden birini aynen yazın",
     "Live video": "Canlı video",
     "Leave video": "Videodan çık",
-    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "Daily oda bağlantısı (adiniz.daily.co/oda) bu uygulamanın içinde açılır, Zoom gerekmez. Zoom, Teams ve Meet bağlantıları kendi uygulamalarında açılır."
+    "A Daily room link (yourname.daily.co/room) opens inside this app, so nobody needs Zoom. Zoom, Teams and Meet links open in their own app.": "Daily oda bağlantısı (adiniz.daily.co/oda) bu uygulamanın içinde açılır, Zoom gerekmez. Zoom, Teams ve Meet bağlantıları kendi uygulamalarında açılır.",
+    "Host controls": "Ev sahibi kontrolleri",
+    "Allow everyone to talk": "Herkesin konuşmasına izin ver",
+    "Mute everyone": "Herkesi sessize al",
+    "Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.": "Katılımcılar mikrofon ve kamera kapalı katılır. Duymak istediklerinize izin verin veya el kaldırmayı onaylayın. Slayt göstermek için videoda Paylaş'ı kullanın.",
+    "Stop voice and video": "Ses ve görüntüyü kapat",
+    "Allow voice and video": "Ses ve görüntüye izin ver",
+    "No attendees in the video yet.": "Videoda henüz katılımcı yok.",
+    "Everyone can now use their microphone and camera.": "Artık herkes mikrofon ve kamerasını kullanabilir.",
+    "Everyone is muted. Allow people one by one.": "Herkes sessize alındı. Kişilere tek tek izin verin."
   }
 };
