@@ -2376,24 +2376,51 @@ function isEmbeddableVideo(url) {
   }
 }
 
-function openVideoRoom(url) {
-  let src = url;
-  try {
-    const parsed = new URL(url);
-    if (/daily\.co$/.test(parsed.hostname) && currentUser?.name && !parsed.searchParams.has("t")) {
-      parsed.searchParams.set("userName", currentUser.name);
-    }
-    src = parsed.toString();
-  } catch { /* keep the link as it is */ }
-  els.videoRoomFrame.src = src;
+let dailyCall = null;
+
+async function openVideoRoom(url) {
   els.videoRoomPopout.href = url;
   els.videoRoom.classList.remove("hidden");
   els.videoRoom.scrollIntoView({ behavior: "smooth", block: "start" });
   logActivity("video_join", { title: "in-app video" });
+  let host = "";
+  try { host = new URL(url).hostname; } catch { /* not a URL */ }
+  if (/(^|\.)daily\.co$/.test(host)) {
+    try {
+      // Daily's own library fills in each person's name from their account.
+      const { default: DailyIframe } = await import("@daily-co/daily-js");
+      await closeDailyCall();
+      els.videoRoomFrame.classList.add("hidden");
+      dailyCall = DailyIframe.createFrame(els.videoRoomFrame.parentElement, {
+        iframeStyle: { position: "absolute", inset: "0", width: "100%", height: "100%", border: "0" },
+        showLeaveButton: true,
+        showFullscreenButton: true,
+        userName: currentUser?.name || ""
+      });
+      dailyCall.on("left-meeting", () => closeVideoRoom());
+      await dailyCall.join({ url, userName: currentUser?.name || "" });
+      return;
+    } catch (error) {
+      console.warn("Daily library failed, falling back to the plain room page", error);
+      await closeDailyCall();
+    }
+  }
+  els.videoRoomFrame.classList.remove("hidden");
+  els.videoRoomFrame.src = url;
+}
+
+async function closeDailyCall() {
+  if (!dailyCall) return;
+  const call = dailyCall;
+  dailyCall = null;
+  try { await call.leave(); } catch { /* already left */ }
+  try { await call.destroy(); } catch { /* already gone */ }
 }
 
 function closeVideoRoom() {
+  closeDailyCall();
   els.videoRoomFrame.src = "about:blank";
+  els.videoRoomFrame.classList.remove("hidden");
   els.videoRoom.classList.add("hidden");
 }
 
