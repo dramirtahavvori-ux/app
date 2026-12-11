@@ -1714,6 +1714,9 @@
       color: #ffffff;
     }
 
+    .rec-pill { background: #fee2e2; color: #b91c1c; font-weight: 700; }
+    .rec-row { margin: 6px 0; }
+    #videoRecord.recording { background: #b91c1c; color: #fff; border-color: #b91c1c; }
     .video-host-panel {
       margin-top: 10px;
       padding: 10px 12px;
@@ -2724,6 +2727,7 @@
 <div class="split-title">
 <h3 data-i18n="Live video" style="margin: 0;">Live video</h3>
 <div class="row-actions">
+<span class="pill rec-pill hidden" id="videoRecBadge">🔴 <span data-i18n="Recording">Recording</span></span>
 <button class="btn secondary small hidden" id="videoRaiseHand" type="button">✋ <span data-i18n="Raise hand">Raise hand</span></button>
 <a class="btn secondary small" data-i18n="Open in new tab" href="#" id="videoRoomPopout" rel="noreferrer" target="_blank">Open in new tab</a>
 <button class="btn warn small" data-i18n="Leave video" id="videoRoomLeave" type="button">Leave video</button>
@@ -2736,6 +2740,10 @@
 <span class="designer-spacer" style="flex: 1;"></span>
 <button class="btn warn small" id="videoMuteAll" type="button">🔇 <span data-i18n="Mute everyone">Mute everyone</span></button>
 <button class="btn secondary small" id="videoAllowAll" type="button">🎤 <span data-i18n="Allow everyone to talk">Allow everyone to talk</span></button>
+</div>
+<div class="account-row rec-row">
+<button class="btn small" id="videoRecord" type="button">⏺ <span data-i18n="Record session">Record session</span></button>
+<span class="hint" id="videoRecStatus" data-i18n="Saves a video file to your computer. Keep this tab open and visible while recording.">Saves a video file to your computer. Keep this tab open and visible while recording.</span>
 </div>
 <p class="hint" data-i18n="Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.">Attendees join with microphone and camera off. Allow the people you want to hear, or approve a hand raise. To show slides, use Share in the video.</p>
 <div class="list" id="videoParticipants"></div>
