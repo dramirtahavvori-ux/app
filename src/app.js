@@ -2157,6 +2157,8 @@ function formatScheduleDate(value) {
   return new Intl.DateTimeFormat(currentLocale(), { weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T00:00:00`));
 }
 
+const US_TIME_ZONES = ["America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York"];
+
 function zoneLabel(date, timeZone) {
   try {
     return new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "short" })
@@ -2168,14 +2170,24 @@ function zoneLabel(date, timeZone) {
 
 function formatTimeRange(item) {
   if (!item.time) return t("No time");
-  const range = item.endTime ? `${item.time} - ${item.endTime}` : item.time;
   const start = sessionStart(item);
-  if (!start) return range;
+  if (!start) return item.endTime ? `${item.time} - ${item.endTime}` : item.time;
   const zone = sessionTimeZone();
+  const clockIn = (date, timeZone) => new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(date);
+  const range = item.endTime ? `${clockIn(start, zone)} - ${clockIn(sessionEnd(item), zone)}` : clockIn(start, zone);
   let text = `${range} ${zoneLabel(start, zone)}`;
-  // Viewers in another time zone also see the time on their own clock.
+  // Also show the start time in each mainland US time zone.
+  const shownOffsets = [zoneOffsetMs(start.getTime(), zone)];
+  US_TIME_ZONES.forEach(usZone => {
+    const offset = zoneOffsetMs(start.getTime(), usZone);
+    if (shownOffsets.includes(offset)) return;
+    shownOffsets.push(offset);
+    const clock = clockIn(start, usZone);
+    text += ` · ${clock} ${zoneLabel(start, usZone)}`;
+  });
+  // Viewers outside these zones also see the time on their own clock.
   const viewerZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (viewerZone && zoneOffsetMs(start.getTime(), viewerZone) !== zoneOffsetMs(start.getTime(), zone)) {
+  if (viewerZone && !shownOffsets.includes(zoneOffsetMs(start.getTime(), viewerZone))) {
     const local = new Intl.DateTimeFormat(currentLocale(), { weekday: "short", hour: "numeric", minute: "2-digit" }).format(start);
     text += ` (${local} ${t("your time")})`;
   }
