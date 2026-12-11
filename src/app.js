@@ -1200,6 +1200,47 @@ function questionResultsHtml(question) {
 
 const openResults = new Set();
 
+// While a question is open, attendees in the video must answer it first: the video is
+// blurred (they still hear the speaker) until they submit. Hosts are never blocked.
+function updateQuestionGate() {
+  const gate = document.getElementById("videoQuestionGate");
+  const wrap = gate?.parentElement;
+  if (!gate || !wrap) return;
+  const videoOpen = !els.videoRoom.classList.contains("hidden");
+  const mine = state.answers.filter(answer => answer.user_id === currentUser?.id);
+  const visible = state.questions.filter(question => question.liveState === "open" || question.liveState === "closed");
+  const pending = isStaff() || !videoOpen ? null : visible.find(question => question.liveState === "open" && !mine.some(answer => answer.question_id === question.id));
+  if (!pending) {
+    gate.classList.add("hidden");
+    gate.dataset.qid = "";
+    gate.innerHTML = "";
+    wrap.classList.remove("gated");
+    return;
+  }
+  wrap.classList.add("gated");
+  gate.classList.remove("hidden");
+  if (gate.dataset.qid === pending.id) return;
+  gate.dataset.qid = pending.id;
+  const number = visible.indexOf(pending) + 1;
+  const draft = normalizeAnswer(draftAnswers[pending.id]);
+  gate.innerHTML = `<article class="question">
+    <div class="split-title"><strong>${number}. ${escapeHtml(pending.text)}</strong><span class="pill live-pill">● ${t("Live — answer now")}</span></div>
+    <p class="hint">${t("Answer to continue watching. You can still hear the speaker.")}</p>
+    <div class="options">${pending.options.map(option => `<button class="option ${draft.choice === option ? "selected" : ""}" type="button" data-gate-option="${escapeHtml(option)}">${escapeHtml(option)}</button>`).join("")}</div>
+    <div class="reason-box"><label for="gate-reason">${t("Reason for your choice")}</label><textarea id="gate-reason" data-gate-reason="${pending.id}" placeholder="${t("Briefly explain why you selected this answer.")}">${escapeHtml(draft.reason || "")}</textarea></div>
+    <button class="btn" type="button" data-gate-submit="${pending.id}" style="margin-top: 10px;">${t("Submit this answer")}</button>
+    <p class="hint">${t("Once submitted, your answer cannot be changed.")}</p>
+  </article>`;
+  gate.querySelectorAll("[data-gate-option]").forEach(button => button.addEventListener("click", () => {
+    draftAnswers[pending.id] = { ...normalizeAnswer(draftAnswers[pending.id]), choice: button.dataset.gateOption };
+    gate.querySelectorAll("[data-gate-option]").forEach(other => other.classList.toggle("selected", other === button));
+  }));
+  gate.querySelector("[data-gate-reason]")?.addEventListener("input", event => {
+    draftAnswers[pending.id] = { ...normalizeAnswer(draftAnswers[pending.id]), reason: event.target.value };
+  });
+  gate.querySelector("[data-gate-submit]")?.addEventListener("click", event => submitOneAnswer(pending.id, event.currentTarget));
+}
+
 function renderQuestions() {
   els.questions.innerHTML = "";
   els.submitAnswers.classList.add("hidden");
@@ -1223,6 +1264,7 @@ function renderQuestions() {
 
   if (!visible.length) {
     els.questions.innerHTML = `<div class="empty-state">${t("Questions will appear here when the presenter opens them.")}</div>`;
+    updateQuestionGate();
     return;
   }
   visible.forEach((question, index) => {
@@ -1280,6 +1322,7 @@ function renderQuestions() {
     if (openResults.has(id)) openResults.delete(id); else openResults.add(id);
     renderQuestions();
   }));
+  updateQuestionGate();
 }
 
 async function setQuestionState(id, liveState) {
@@ -1296,7 +1339,7 @@ async function setQuestionState(id, liveState) {
 async function submitOneAnswer(questionId, button) {
   if (!currentUser) return;
   const answer = normalizeAnswer(draftAnswers[questionId]);
-  const reasonBox = els.questions.querySelector(`[data-reason-question="${questionId}"]`);
+  const reasonBox = document.querySelector(`#videoQuestionGate [data-gate-reason="${questionId}"]`) || els.questions.querySelector(`[data-reason-question="${questionId}"]`);
   if (reasonBox) answer.reason = reasonBox.value;
   if (!answer.choice) return showToast(t("Choose an answer first."));
   if (!answer.reason.trim()) return showToast(t("Please write a short reason for your answer."));
@@ -2388,6 +2431,7 @@ let dailyCall = null;
 async function openVideoRoom(url) {
   els.videoRoomPopout.href = url;
   els.videoRoom.classList.remove("hidden");
+  updateQuestionGate();
   els.videoRoom.scrollIntoView({ behavior: "smooth", block: "start" });
   logActivity("video_join", { title: "in-app video" });
   let host = "";
