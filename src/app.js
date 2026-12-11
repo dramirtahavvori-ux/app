@@ -108,9 +108,22 @@ const els = {
   videoRoomPopout: $("videoRoomPopout"),
   videoRoomLeave: $("videoRoomLeave"),
   videoHostPanel: $("videoHostPanel"),
+  liveSlides: $("liveSlides"),
+  liveSlidesTitle: $("liveSlidesTitle"),
+  liveSlidesPage: $("liveSlidesPage"),
+  liveSlidesPrev: $("liveSlidesPrev"),
+  liveSlidesNext: $("liveSlidesNext"),
+  liveSlidesStop: $("liveSlidesStop"),
+  liveSlidesFull: $("liveSlidesFull"),
+  liveSlidesStage: $("liveSlidesStage"),
+  liveSlidesCanvas: $("liveSlidesCanvas"),
+  liveSlidesNote: $("liveSlidesNote"),
+  liveSlidesGate: $("liveSlidesGate"),
   videoAllowAll: $("videoAllowAll"),
   videoMuteAll: $("videoMuteAll"),
   videoParticipants: $("videoParticipants"),
+  videoSummary: $("videoSummary"),
+  videoRaiseHand: $("videoRaiseHand"),
   copyMeetingLink: $("copyMeetingLink"),
   reportHeading: $("reportHeading"),
   reportSubheading: $("reportSubheading"),
@@ -656,7 +669,32 @@ function bindEvents() {
   });
   els.videoRoomLeave?.addEventListener("click", closeVideoRoom);
   els.videoAllowAll?.addEventListener("click", () => setEveryoneCanTalk(true));
+  els.liveSlidesPrev?.addEventListener("click", () => moveSlide(-1));
+  els.liveSlidesNext?.addEventListener("click", () => moveSlide(1));
+  els.liveSlidesStop?.addEventListener("click", stopPresenting);
+  els.liveSlidesFull?.addEventListener("click", () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else els.liveSlides.requestFullscreen?.().catch(() => {});
+  });
+  document.addEventListener("keydown", event => {
+    if (!isStaff() || els.liveSlides.classList.contains("hidden")) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "") || document.activeElement?.isContentEditable) return;
+    if (["ArrowRight", "PageDown", " "].includes(event.key)) { event.preventDefault(); moveSlide(1); }
+    if (["ArrowLeft", "PageUp"].includes(event.key)) { event.preventDefault(); moveSlide(-1); }
+  });
+  let slidesResizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(slidesResizeTimer);
+    slidesResizeTimer = setTimeout(renderLiveSlides, 250);
+  });
+  document.addEventListener("fullscreenchange", () => setTimeout(renderLiveSlides, 100));
   els.videoMuteAll?.addEventListener("click", () => setEveryoneCanTalk(false));
+  els.videoRaiseHand?.addEventListener("click", async () => {
+    const mine = state.handRaises.find(request => request.user_id === currentUser?.id && request.status === "pending");
+    if (mine) return showToast(t("Your hand is raised. A host will let you speak."));
+    await raiseHand();
+    showToast(t("Hand raised. A host will let you speak."));
+  });
   els.userResetLinkBtn?.addEventListener("click", sendResetLinkForUser);
   els.userBlockBtn?.addEventListener("click", () => toggleBlockUser(els.userId.value));
   els.userDeleteBtn?.addEventListener("click", deleteEditedUser);
@@ -958,6 +996,8 @@ async function loadSharedData() {
   state.liveMessages = messagesResult.data || [];
   state.handRaises = handRaisesResult.data || [];
   state.mediaControls = mediaResult.data || [];
+  const live = await supabase.from("live_presentation").select("*").eq("id", true).maybeSingle();
+  state.livePresentation = live.error ? null : live.data;
   await loadExtraData();
 }
 
@@ -996,6 +1036,12 @@ function subscribeToSharedData() {
     .on("postgres_changes", { event: "*", schema: "public", table: "training_programs" }, scheduleRealtimeRefresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "training_lessons" }, scheduleRealtimeRefresh)
     .on("postgres_changes", { event: "*", schema: "public", table: "projects" }, scheduleRealtimeRefresh)
+    .on("postgres_changes", { event: "*", schema: "public", table: "live_presentation" }, payload => {
+      if (payload.new) {
+        state.livePresentation = payload.new;
+        renderLiveSlides();
+      }
+    })
     .subscribe();
   subscribeToActivity();
 }
@@ -1008,6 +1054,8 @@ function renderAll() {
   renderSchedule();
   renderPeople();
   renderQuestions();
+  renderLiveSlides();
+  renderVideoParticipants();
   renderLiveRoom();
   renderMediaControls();
   renderPresenterSlides();
@@ -1155,12 +1203,131 @@ function renderSchedule() {
       <time>${formatScheduleDate(item.date)}<br>${escapeHtml(formatTimeRange(item))}</time>
       ${notesToTasks(item.notes)}
       ${renderSlidesButton(item)}
+      ${isStaff() && isPdfSlides(item) ? `<button class="btn small" type="button" data-present-slides="${item.id}" style="margin-top: 6px;">${t("Present slides to everyone")}</button>` : ""}
       ${renderRecordingButton(item)}
       ${sessionEnd(item) && sessionEnd(item).getTime() > Date.now() ? calendarButtons(item) : ""}
     </article>`).join("");
   els.schedule.querySelectorAll("[data-view-slides]").forEach(button => {
     button.addEventListener("click", () => openSlides(button.dataset.viewSlides));
   });
+  els.schedule.querySelectorAll("[data-present-slides]").forEach(button => {
+    button.addEventListener("click", () => presentSlides(button.dataset.presentSlides));
+  });
+}
+
+/* ---- live slides: everyone sees the slide the presenter is on ---- */
+function slideSource(item) {
+  return item?.slidesData || item?.slidesUrl || "";
+}
+
+function isPdfSlides(item) {
+  const src = slideSource(item);
+  if (!src) return false;
+  if (/pdf/i.test(item.slidesType || "")) return true;
+  return /\.pdf$/i.test((item.slidesName || "").trim()) || /\.pdf$/i.test(src.split(/[?#]/)[0]);
+}
+
+let pdfjsLib = null;
+let loadedPdf = { url: "", doc: null };
+let slideRenderTask = null;
+let slideRenderToken = 0;
+
+async function loadPdf(url) {
+  if (loadedPdf.url === url && loadedPdf.doc) return loadedPdf.doc;
+  if (!pdfjsLib) {
+    pdfjsLib = await import("pdfjs-dist");
+    const worker = await import("pdfjs-dist/build/pdf.worker.min.mjs?url");
+    pdfjsLib.GlobalWorkerOptions.workerSrc = worker.default;
+  }
+  const doc = await pdfjsLib.getDocument({ url }).promise;
+  loadedPdf = { url, doc };
+  return doc;
+}
+
+async function renderLiveSlides() {
+  if (!els.liveSlides || !currentUser) return;
+  const live = state.livePresentation;
+  const item = live?.active ? state.schedule.find(entry => entry.id === live.schedule_id) : null;
+  els.liveSlides.classList.toggle("hidden", !item);
+  if (!item) {
+    if (document.fullscreenElement === els.liveSlides) document.exitFullscreen?.();
+    return;
+  }
+  const staff = isStaff();
+  [els.liveSlidesPrev, els.liveSlidesNext, els.liveSlidesStop].forEach(button => button.classList.toggle("hidden", !staff));
+  els.liveSlidesTitle.textContent = item.topic;
+  updateQuestionGate();
+  const token = ++slideRenderToken;
+  if (!isPdfSlides(item)) {
+    els.liveSlidesCanvas.classList.add("hidden");
+    els.liveSlidesNote.classList.remove("hidden");
+    els.liveSlidesNote.textContent = t("These slides are not a PDF. Upload the slides as a PDF to show them here, or use Share in the video.");
+    els.liveSlidesPage.textContent = "";
+    return;
+  }
+  try {
+    const doc = await loadPdf(slideSource(item));
+    if (token !== slideRenderToken) return;
+    const pageNumber = Math.min(Math.max(1, live.page || 1), doc.numPages);
+    const page = await doc.getPage(pageNumber);
+    if (token !== slideRenderToken) return;
+    const stageWidth = Math.max(280, els.liveSlidesStage.clientWidth);
+    const fullscreen = document.fullscreenElement === els.liveSlides;
+    const stageHeight = fullscreen ? Math.max(200, els.liveSlidesStage.clientHeight) : window.innerHeight * 0.75;
+    const base = page.getViewport({ scale: 1 });
+    const scale = Math.min(stageWidth / base.width, stageHeight / base.height);
+    const ratio = window.devicePixelRatio || 1;
+    const viewport = page.getViewport({ scale: scale * ratio });
+    const canvas = els.liveSlidesCanvas;
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = `${Math.floor(viewport.width / ratio)}px`;
+    canvas.style.height = `${Math.floor(viewport.height / ratio)}px`;
+    if (slideRenderTask) { try { slideRenderTask.cancel(); } catch { /* finished */ } }
+    slideRenderTask = page.render({ canvas, canvasContext: canvas.getContext("2d"), viewport });
+    await slideRenderTask.promise.catch(() => {});
+    if (token !== slideRenderToken) return;
+    canvas.classList.remove("hidden");
+    els.liveSlidesNote.classList.add("hidden");
+    els.liveSlidesPage.textContent = `${t("Slide")} ${pageNumber} / ${doc.numPages}`;
+    els.liveSlidesPrev.disabled = pageNumber <= 1;
+    els.liveSlidesNext.disabled = pageNumber >= doc.numPages;
+  } catch (error) {
+    console.warn(error);
+    if (token !== slideRenderToken) return;
+    els.liveSlidesCanvas.classList.add("hidden");
+    els.liveSlidesNote.classList.remove("hidden");
+    els.liveSlidesNote.textContent = t("The slides could not be loaded. Check that the PDF was uploaded to the session.");
+  }
+}
+
+async function updateLivePresentation(changes) {
+  const next = { ...(state.livePresentation || {}), ...changes, updated_by: currentUser.id, updated_at: new Date().toISOString() };
+  state.livePresentation = next;
+  renderLiveSlides();
+  const { error } = await supabase.from("live_presentation").update({ ...changes, updated_by: currentUser.id, updated_at: next.updated_at }).eq("id", true);
+  if (error) {
+    if (/live_presentation/.test(error.message || "")) return showToast(t("This feature needs the latest database update. Please contact the administrator."));
+    showToast(friendlyError(error));
+  }
+}
+
+function presentSlides(scheduleId) {
+  logActivity("present_slides", { title: state.schedule.find(item => item.id === scheduleId)?.topic || "" });
+  updateLivePresentation({ schedule_id: scheduleId, page: 1, active: true });
+  els.liveSlides.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function moveSlide(delta) {
+  const live = state.livePresentation;
+  if (!live?.active) return;
+  const max = loadedPdf.doc?.numPages || 9999;
+  const page = Math.min(Math.max(1, (live.page || 1) + delta), max);
+  if (page !== live.page) updateLivePresentation({ page });
+}
+
+function stopPresenting() {
+  updateLivePresentation({ active: false });
 }
 
 function renderPeople() {
@@ -1209,7 +1376,22 @@ function updateQuestionGate() {
   const videoOpen = !els.videoRoom.classList.contains("hidden");
   const mine = state.answers.filter(answer => answer.user_id === currentUser?.id);
   const visible = state.questions.filter(question => question.liveState === "open" || question.liveState === "closed");
-  const pending = isStaff() || !videoOpen ? null : visible.find(question => question.liveState === "open" && !mine.some(answer => answer.question_id === question.id));
+  const waiting = isStaff() ? null : visible.find(question => question.liveState === "open" && !mine.some(answer => answer.question_id === question.id));
+  // Live slides stay blurred too until the open question is answered.
+  if (els.liveSlidesStage && els.liveSlidesGate) {
+    els.liveSlidesStage.classList.toggle("gated", Boolean(waiting));
+    els.liveSlidesGate.classList.toggle("hidden", !waiting);
+    if (waiting && els.liveSlidesGate.dataset.qid !== waiting.id) {
+      els.liveSlidesGate.dataset.qid = waiting.id;
+      els.liveSlidesGate.innerHTML = `<article class="question"><strong>${visible.indexOf(waiting) + 1}. ${escapeHtml(waiting.text)}</strong><p class="hint">${t("Answer this question to see the next slides.")}</p><button class="btn" type="button" data-goto-question="${waiting.id}">${t("Answer now")}</button></article>`;
+      els.liveSlidesGate.querySelector("[data-goto-question]")?.addEventListener("click", () => {
+        const target = videoOpen ? gate : els.questions.querySelector(`[data-question-card="${waiting.id}"]`);
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    }
+    if (!waiting) els.liveSlidesGate.dataset.qid = "";
+  }
+  const pending = videoOpen ? waiting : null;
   if (!pending) {
     gate.classList.add("hidden");
     gate.dataset.qid = "";
@@ -1905,6 +2087,9 @@ async function raiseHand() {
 async function updateHandRaise(id, status) {
   const { error } = await supabase.from("hand_raises").update({ status, decided_at: new Date().toISOString() }).eq("id", id);
   if (error) return showToast(error.message);
+  const request = state.handRaises.find(item => item.id === id);
+  if (request) request.status = status;
+  renderVideoParticipants();
   if (status === "approved") grantVideoToUser(state.handRaises.find(request => request.id === id)?.user_id);
 }
 
@@ -2478,21 +2663,62 @@ function canSendMedia(participant) {
   return send.has ? send.has("audio") || send.has("video") : Array.isArray(send) && send.length > 0;
 }
 
+const hostFilter = { text: "" };
+
 function renderVideoParticipants() {
+  renderRaiseHandButton();
   if (!dailyCall || !els.videoParticipants || els.videoHostPanel?.classList.contains("hidden")) return;
   let people = [];
   try { people = Object.values(dailyCall.participants()).filter(person => !person.local && !person.owner); } catch { return; }
-  els.videoParticipants.innerHTML = people.length ? people.map(person => {
+  const pendingHands = state.handRaises.filter(request => request.status === "pending");
+  const handFor = person => pendingHands.find(request => request.user_id === person.user_id);
+  const raised = people.filter(handFor);
+  const talking = people.filter(person => !handFor(person) && canSendMedia(person));
+  const filter = hostFilter.text.trim().toLowerCase();
+  const others = people.filter(person => !handFor(person) && !canSendMedia(person) && (!filter || (person.user_name || "").toLowerCase().includes(filter)));
+  els.videoSummary.textContent = `${people.length} ${t("in the video")} · ✋ ${raised.length} · 🎤 ${talking.length}`;
+  const row = (person, extra = "") => {
     const allowed = canSendMedia(person);
     const micOn = person.tracks?.audio?.state === "playable";
     const camOn = person.tracks?.video?.state === "playable";
-    return `<div class="video-person"><span><strong>${escapeHtml(person.user_name || t("Participant"))}</strong> <span class="hint">${micOn ? "🎤" : "🔇"} ${camOn ? "📷" : ""}</span></span>
-      ${allowed
-        ? `<button class="btn warn small" type="button" data-video-revoke="${person.session_id}">${t("Stop voice and video")}</button>`
-        : `<button class="btn small" type="button" data-video-allow="${person.session_id}">${t("Allow voice and video")}</button>`}</div>`;
-  }).join("") : `<div class="hint">${t("No attendees in the video yet.")}</div>`;
-  els.videoParticipants.querySelectorAll("[data-video-allow]").forEach(button => button.addEventListener("click", () => setParticipantMedia(button.dataset.videoAllow, true)));
+    const hand = handFor(person);
+    return `<div class="video-person ${hand ? "host-hand" : ""}"><span>${hand ? "✋ " : ""}<strong>${escapeHtml(person.user_name || t("Participant"))}</strong> <span class="hint">${micOn ? "🎤" : "🔇"} ${camOn ? "📷" : ""}</span></span>
+      <span class="row-actions">${extra}${allowed
+        ? `<button class="btn warn small" type="button" data-video-revoke="${person.session_id}">${t("Mute")}</button>`
+        : `<button class="btn small" type="button" data-video-allow="${person.session_id}" ${hand ? `data-hand-id="${hand.id}"` : ""}>${t("Let speak")}</button>`}</span></div>`;
+  };
+  els.videoParticipants.innerHTML = people.length ? `
+    ${raised.length ? `<div class="host-group-title">✋ ${t("Raised hands")} (${raised.length})</div>${raised.map(person => row(person, `<button class="btn secondary small" type="button" data-hand-dismiss="${handFor(person).id}">${t("Dismiss")}</button>`)).join("")}` : ""}
+    ${talking.length ? `<div class="host-group-title">🎤 ${t("Can talk now")} (${talking.length})</div>${talking.map(person => row(person)).join("")}` : ""}
+    <div class="host-group-title">👥 ${t("Listening")} (${people.length - raised.length - talking.length})</div>
+    <input class="host-search" id="hostSearch" placeholder="${t("Search a name…")}" value="${escapeHtml(hostFilter.text)}" style="width: 100%; margin-bottom: 6px;">
+    ${others.map(person => row(person)).join("") || `<div class="hint">${t("No one here.")}</div>`}`
+    : `<div class="hint">${t("No attendees in the video yet.")}</div>`;
+  els.videoParticipants.querySelectorAll("[data-video-allow]").forEach(button => button.addEventListener("click", () => {
+    setParticipantMedia(button.dataset.videoAllow, true);
+    if (button.dataset.handId) updateHandRaise(button.dataset.handId, "approved");
+  }));
   els.videoParticipants.querySelectorAll("[data-video-revoke]").forEach(button => button.addEventListener("click", () => setParticipantMedia(button.dataset.videoRevoke, false)));
+  els.videoParticipants.querySelectorAll("[data-hand-dismiss]").forEach(button => button.addEventListener("click", () => updateHandRaise(button.dataset.handDismiss, "declined")));
+  const search = document.getElementById("hostSearch");
+  search?.addEventListener("input", () => {
+    hostFilter.text = search.value;
+    const position = search.selectionStart;
+    renderVideoParticipants();
+    const again = document.getElementById("hostSearch");
+    again?.focus();
+    again?.setSelectionRange(position, position);
+  });
+}
+
+function renderRaiseHandButton() {
+  if (!els.videoRaiseHand) return;
+  const show = Boolean(dailyCall) && !isStaff() && !els.videoRoom.classList.contains("hidden");
+  els.videoRaiseHand.classList.toggle("hidden", !show);
+  if (!show) return;
+  const mine = state.handRaises.find(request => request.user_id === currentUser?.id && request.status === "pending");
+  els.videoRaiseHand.classList.toggle("selected", Boolean(mine));
+  els.videoRaiseHand.lastElementChild.textContent = mine ? t("Hand raised") : t("Raise hand");
 }
 
 function setParticipantMedia(sessionId, allow) {
